@@ -26,7 +26,9 @@ for(let s=1;s<=5;s++){
 }
 const addressLetters={С:'C',А:'A',В:'B',Е:'E',Н:'H',К:'K'};
 function normalizeAddress(value){
- const text=String(value).normalize('NFKC').trim().toUpperCase();
+ const text=String(value).normalize('NFKC').replace(/[\u200B-\u200D\u2060\uFEFF]/g,'').trim().toUpperCase()
+  .replace(/[._/\u2010-\u2015\u2212]/gu,'-')
+  .replace(/^([A-HJKАВСЕНК])[-\s]*(0?[1-9]|10)[-\s,;]+([SС][1-5])$/u,'$3-$1-$2');
  const match=text.match(/^[SС]\s*([1-5])[\s,;–—-]*([A-HJKАВСЕНК])[\s,;–—-]*(0?[1-9]|10)$/u);
  if(!match)return null;
  return 'S'+match[1]+'-'+(addressLetters[match[2]]||match[2])+'-'+Number(match[3]);
@@ -34,7 +36,7 @@ function normalizeAddress(value){
 // Invisible-only legacy cell strings are not physical stock.
 function inventoryLines(raw){
  if(typeof raw!=='string')return [];
- return raw.split(/\r?\n/).map(line=>line.replace(/[\u200B-\u200D\u2060\uFEFF]/g,'').trim()).filter(Boolean);
+ return raw.split(/\r\n|[\r\n\u2028\u2029]/).map(line=>line.replace(/[\u200B-\u200D\u2060\uFEFF]/g,'').trim()).filter(Boolean);
 }
 function unmappedS1E(data){return Array.from({length:7},(_,i)=>i+4).filter(n=>inventoryLines(data?.S1?.E?.[n]).length>0).length;}
 function unmappedLongE(data){return ['S1','S5'].flatMap(street=>Array.from({length:street==='S1'?7:10},(_,i)=>i+(street==='S1'?4:1)).filter(n=>inventoryLines(data?.[street]?.E?.[n]).length>0).map(n=>street+'-E-'+n));}
@@ -58,7 +60,7 @@ function cellArticles(items){
  const out=[];
  for(const value of items||[]){
   const text=String(value||'').trim();if(!text)continue;
-  const split=text.match(/^(.*?)\s+[—–]\s+/u);
+  const split=text.match(/^(.*?)\s+[—–-]\s+/u);
   let code=split?split[1].trim():'';
   if(!split){
    const tokens=text.split(/\s+/),parts=[];
@@ -82,11 +84,13 @@ const searchCache=new WeakMap();
 const normalizeWords=s=>s.normalize('NFKC').toUpperCase().replace(/Ё/g,'Е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function searchRecords(items){
  let records=searchCache.get(items);
- if(!records){records=items.map(item=>({codes:cellArticles([item]).map(normalizeCode),compact:normalizeCode(item),words:normalizeWords(item),structured:/\s+[—–]\s+/u.test(item)}));searchCache.set(items,records);}
+ if(!records){records=items.map(item=>({codes:cellArticles([item]).map(normalizeCode),compact:normalizeCode(item),words:normalizeWords(item),structured:/\s+[—–-]\s+/u.test(item)}));searchCache.set(items,records);}
  return records;
 }
 function searchDetails(value){
  const q=String(value).normalize('NFKC').trim().toUpperCase();if(!q)return [];
+ const street=q.match(/^[SС]\s*([1-5])$/u);
+ if(street)return cells.filter(c=>c.street==='S'+street[1]).sort((a,b)=>a.n-b.n||a.y-b.y||a.letter.localeCompare(b.letter)).map(cell=>({cell,line:''}));
  const addr=normalizeAddress(q);if(addr)return cells.filter(c=>c.id===addr).map(cell=>({cell,line:''}));
  const article=normalizeCode(q);
  const isArticle=/^[\p{L}\p{N}\s._/+()-]+$/u.test(q)&&/\d/.test(article)&&article.length>=3;
@@ -153,7 +157,7 @@ function exactArticleMatches(value){
  const q=normalizeCode(value);if(!q)return [];
  return cells.filter(c=>c.items.some(line=>{
   const codes=cellArticles([line]);
-  if(codes.length||/\s+[—–]\s+/u.test(line))return codes.some(code=>normalizeCode(code)===q);
+  if(codes.length||/\s+[—–-]\s+/u.test(line))return codes.some(code=>normalizeCode(code)===q);
   // For old rows with the code after a description, use exact word groups.
   const tokens=line.normalize('NFKC').toUpperCase().match(/[\p{L}\p{N}]+/gu)||[];
   for(let i=0;i<tokens.length;i++){
@@ -219,16 +223,16 @@ function articlePopupPosition(anchor,width,height,w,h,obstacles){
  const xs=[pad,w-width-pad,x-width/2],ys=[pad,h-height-pad,y-height/2];
  for(const o of obstacles){xs.push(o.left-width-gap,o.right+gap);ys.push(o.top-height-gap,o.bottom+gap);}
  for(const cx of xs)for(const cy of ys)candidates.push([cx,cy]);
- const seen=new Set(),valid=[];
+ let best=null;
+ const seen=new Set();
  for(const [cx,cy] of candidates){
   const left=clamp(cx,pad,w-width-pad),top=clamp(cy,pad,h-height-pad);
   const key=left+':'+top;if(seen.has(key))continue;seen.add(key);
   if(obstacles.some(o=>left<o.right+gap&&left+width>o.left-gap&&top<o.bottom+gap&&top+height>o.top-gap))continue;
   const distance=Math.hypot(left+width/2-x,top+height/2-y);
-  valid.push({left,top,distance});
+  if(!best||distance<best.distance)best={left,top,distance};
  }
- valid.sort((a,b)=>a.distance-b.distance);
- return valid.length?{left:valid[0].left,top:valid[0].top}:null;
+ return best?{left:best.left,top:best.top}:null;
 }
 
 // Look at the aisle-facing side of the cell, without changing route origin.

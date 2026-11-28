@@ -164,3 +164,21 @@ for(const cell of cells)for(const aspect of [.38,.545,1,2]){
   assert(Math.abs(dy*cp-along*sp)<depth*Math.tan(65*Math.PI/360));
  }
 }
+
+// Addresses copied from labels, chats and spreadsheets.
+{
+ const layout=require('./layout.js');
+ for(const cell of layout.cells){
+  const suffix=cell.letter+cell.n+'.'+cell.street;
+  assert.equal(layout.normalizeAddress(suffix),cell.id);
+  assert.equal(layout.normalizeAddress(cell.id.replaceAll('-','\u2011\u200b')),cell.id);
+ }
+ const street=layout.search('с 4');
+ assert.equal(street.length,layout.cells.filter(c=>c.street==='S4').length);
+ assert(street.every((c,i)=>c.street==='S4'&&(!i||street[i-1].n<=c.n)));
+ layout.applyInventory({S4:{F:{10:'AB-100 - Фара\rAB-100A - Фара левая\u2028ZX - Коробка'}}});
+ assert.deepEqual(layout.cellArticles(layout.search('F10.S4')[0].items),['AB-100','AB-100A','ZX']);
+ assert.deepEqual(layout.exactArticleMatches('AB100').map(c=>c.id),['S4-F-10']);
+ assert.deepEqual(layout.exactArticleMatches('AB10'),[]);
+ layout.applyInventory(null);
+}
