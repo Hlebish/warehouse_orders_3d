@@ -270,52 +270,7 @@ function focusOrderStreet(cell){
  Object.assign(cam,wideStreetPose(origin));
  basis=camera();invalidate();
 }
-const cellDialog=$('cell-dialog');
-const compactCode=value=>value.normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');
-let clipboardRequest=0;
-async function copyCellText(value){
- const request=++clipboardRequest;
- try{
-  await navigator.clipboard.writeText(value);
-  if(request===clipboardRequest)$('copy-status').textContent='Скопировано.';
- }catch{
-  if(request===clipboardRequest)window.prompt('Выделите и скопируйте текст',value);
- }
-}
-function updateCellCard(){
- if(!cellDialog.open)return;
- if(!selected){cellDialog.close();return;}
- $('cell-title').textContent=selected.id;
- $('cell-location').textContent='Улица '+selected.street+' · место '+selected.n+' · уровень '+(selected.levelStart+1)+(selected.levelSpan>1?'–'+(selected.levelStart+selected.levelSpan):'')+' от пола';
- const codes=[...new Set(cellArticles(selected.items))];
- const filter=compactCode($('article-filter').value);
- const matches=codes.filter(code=>compactCode(code).includes(filter));
- $('article-filter').hidden=!codes.length;
- $('cell-count').textContent=!inventoryReady?'Остатки ещё не загружены.':!selected.items.length?'Ячейка пуста.':!codes.length?'В записях нет распознанных артикулов.':!matches.length?'Совпадений нет.':'Показано '+matches.length+' из '+codes.length;
- const list=$('cell-list');list.replaceChildren();
- for(const code of matches){
-  const item=document.createElement('li'),button=document.createElement('button');
-  button.type='button';button.textContent=code;button.title='Копировать '+code;
-  button.setAttribute('aria-label',button.title);button.onclick=()=>copyCellText(code);
-  item.append(button);list.append(item);
- }
-}
-$('cell-details').onclick=()=>{
- if(!selected)return;
- $('article-filter').value='';$('copy-status').textContent='';
- cellDialog.showModal();updateCellCard();$('cell-close').focus();
-};
-$('article-filter').oninput=updateCellCard;
-$('cell-close').onclick=()=>cellDialog.close();
-cellDialog.addEventListener('close',()=>{clipboardRequest++;$('cell-list').replaceChildren();$('copy-status').textContent='';});
-$('copy-address').onclick=()=>selected&&copyCellText(selected.id);
-$('copy-link').onclick=()=>{
- if(!selected)return;
- const url=new URL(location.href);url.search='';url.hash='';
- url.searchParams.set('cell',selected.id);copyCellText(url.href);
-};
-
-function renderCellDetail(){renderArticlePopup();updateCellCard();}
+function renderCellDetail(){renderArticlePopup();}
 function updateShelfEditor(){
  $('edit-mode').setAttribute('aria-pressed',String(editing));$('edit-mode').textContent=editing?'Готово':'Ред.';
  $('edit-panel').hidden=!editing;$('route-overlay').hidden=editing;
@@ -444,7 +399,6 @@ function updateActions(){
  $('restore-cell').hidden=!!selected||!lastClearedCell||!!lastQuery;
  $('restore-cell').textContent=lastClearedCell?'↶ '+lastClearedCell:'';
  $('restore-cell').setAttribute('aria-label','Вернуть выделение '+(lastClearedCell||''));
- $('cell-details').hidden=!selected;
  $('focus-cell').hidden=!selected;
  $('focus-cell').disabled=walking;
  $('route-cell').disabled=!walking&&!selected;
@@ -505,7 +459,7 @@ $('clear-selection').onclick=clearSelection;$('route-cell').onclick=flyRoute;$('
 function updateSearchReset(){$('reset-search').hidden=!$('search').value;}
 $('search').addEventListener('input',updateSearchReset);
 $('reset-search').onclick=()=>{clearSelection();releaseSearchFocus();};
-document.addEventListener('keydown',e=>{if(e.isComposing||cellDialog.open||e.ctrlKey||e.altKey||e.metaKey)return;
+document.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.key==='/'&&!e.target.closest?.('input,select,textarea,[contenteditable]')){e.preventDefault();$('search').focus();$('search').select();return;}
  if(e.key!=='Escape'||e.target.closest?.('textarea,select'))return;
  if(resultsExpanded&&hits.length>1&&document.activeElement!==$('search')){e.preventDefault();resultsExpanded=false;updateSearchChooser();$('toggle-results').focus();invalidate();return;}if(document.activeElement===$('search'))releaseSearchFocus();else if(selected||lastQuery||routePath.length){e.preventDefault();clearSelection();}});

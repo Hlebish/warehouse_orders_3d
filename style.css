@@ -148,20 +148,6 @@ main.map-shell{width:100%;max-width:none;height:100vh;height:100dvh;min-height:0
 #results.with-details button{min-width:0;white-space:normal}
 .match-line{display:block;margin-top:2px;color:inherit;font-size:11px;line-height:1.35;overflow-wrap:anywhere}
 
-#cell-dialog{color:#eef5fa;background:#182a39;border:1px solid #587389;border-radius:14px;width:min(27rem,92vw);max-height:84dvh;padding:1rem;overflow:auto;overscroll-behavior:contain}
-#cell-dialog::backdrop{background:#07111ccc}
-#cell-dialog header,#cell-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
-#cell-dialog footer{flex-wrap:wrap}
-#cell-dialog h2{margin:0;font-size:1.35rem}
-#cell-dialog p,#copy-status{font-size:.9rem;color:#c5d8e6}
-#cell-dialog label{display:block;margin-bottom:.35rem;font-weight:600}
-#article-filter{box-sizing:border-box;width:100%;font:inherit;color:inherit;background:#101f2b;padding:.6rem;border:1px solid #688399;border-radius:.4rem}
-#cell-list{padding:0;list-style:none;max-height:34dvh;overflow:auto}
-#cell-list button{width:100%;text-align:left;margin-bottom:.25rem;overflow-wrap:anywhere;font-family:monospace}
-#cell-dialog button{min-height:40px}
-#copy-status:not(:empty){display:block;margin-top:.5rem}
-#cell-details{min-height:32px;width:100%}
-#cell-details[hidden]{display:none}
 :where(button,input,select,textarea,canvas):focus-visible{outline:2px solid #a2dcff;outline-offset:2px}
 #gl:focus-visible{outline-offset:-3px}
 @media(max-height:480px){.map-shell #route-overlay{max-height:calc(100% - 45px);overflow:auto;overscroll-behavior:contain}}
