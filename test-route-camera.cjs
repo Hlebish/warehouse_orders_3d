@@ -6,7 +6,7 @@ const vm=require('node:vm');
 
 // Run the real application with a minimal browser surface and a controlled clock.
 // Export closure state only in this test's in-memory copy of app.js.
-function fixture(width=390,height=720,reducedMotion=false,search=''){
+function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1){
  let now=0;
  const elements=new Map(),uniforms=new Map();
  class Element{
@@ -34,7 +34,7 @@ function fixture(width=390,height=720,reducedMotion=false,search=''){
  element('gl').getContext=type=>type==='webgl'?gl:null;
  const document={hidden:false,activeElement:null,getElementById:element,createElement:()=>new Element(),createDocumentFragment:()=>Object.assign(new Element(),{fragment:true}),addEventListener(){}};
  const storage=new Map([['warehouse3d.origin','S4']]);
- const sandbox={console,document,URLSearchParams,performance:{now:()=>now},devicePixelRatio:1,location:{search},
+ const sandbox={console,document,URLSearchParams,performance:{now:()=>now},devicePixelRatio:dpr,location:{search},
   localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
   requestAnimationFrame(){},matchMedia:()=>({matches:reducedMotion}),
   innerWidth:width,innerHeight:height,addEventListener(){},visualViewport:{addEventListener(){}}
@@ -68,7 +68,8 @@ function start(app,originId='S1',cellId='S5-A-1'){
 }
 
 for(const [width,height] of [[390,720],[1200,680]]){
- const app=fixture(width,height);
+ const app=fixture(width,height,false,'',3);
+ const canvas=app.element('gl'),overviewPixels=canvas.width*canvas.height;
  const route=start(app),total=app.layout.routeDistance(route);
  assert.equal(app.api.state.animation.phase,'approach');
  app.complete();
@@ -77,6 +78,9 @@ for(const [width,height] of [[390,720],[1200,680]]){
  app.tick(descent.start+descent.duration/2);
  assert(app.api.cam.fov>65&&app.api.cam.fov<110,'descent widens the lens smoothly');
  app.complete();
+ const walkPixels=canvas.width*canvas.height;
+ if(width===390)assert(walkPixels<=1200000&&walkPixels<overviewPixels/2,'limit high-density rendering on the mobile walk');
+ else assert.equal(walkPixels,overviewPixels,'keep desktop rendering resolution');
  let testedTiming=false,walks=0,turns=0,steps=0,distanceDone=0;
  while(app.api.state.walking){
   assert(++steps<30,'route should finish');
@@ -105,6 +109,7 @@ for(const [width,height] of [[390,720],[1200,680]]){
     const before=eye(app),progress=Number(app.element('route-progress').value);
     app.element('pause-route').onclick();
     app.tick(app.now+1250);
+    assert.equal(canvas.width*canvas.height,walkPixels,'pause keeps the same render resolution');
     sameEye(eye(app),before,'pause freezes camera');
     near(Number(app.element('route-progress').value),progress,'pause freezes progress');
     app.element('pause-route').onclick();
@@ -126,6 +131,7 @@ for(const [width,height] of [[390,720],[1200,680]]){
  near(Number(app.element('route-progress').value),100,'arrival progress');
  app.complete();
  near(app.api.cam.fov,65,'arrival restores normal lens');
+ assert.equal(canvas.width*canvas.height,overviewPixels,'arrival restores normal rendering resolution');
 
  start(app,'S5','S1-A-10');
  app.complete();app.complete();

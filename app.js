@@ -2,6 +2,7 @@
 const {cells,racks,streets,searchDetails,cellArticles,cellTone,cellFocusPose,linkedCellMatches,routeDistance,articlePopupPosition,points,route,sections,RACK_WIDTH,applyInventory,walkingPlan,streetOverviewPose,exactArticleMatches,mapLinkQuery}=WarehouseLayout;
 const $=id=>document.getElementById(id), canvas=$('gl'), labels=$('labels'), stage=$('stage');
 const gl=canvas.getContext('webgl',{antialias:true,alpha:false});
+const touchDisplay=matchMedia('(pointer: coarse) and (hover: none)');
 const ctx=gl?null:canvas.getContext('2d');if(!gl&&!ctx){$('error').hidden=false;$('error').textContent='3D-рендерер недоступен в этом браузере.';return;}
 const {TEXTURE_SIZE,SURFACE,makePixels}=WarehouseMaterials;
 const {LIGHTMAP_SIZE,FLOOR_MIN_X,FLOOR_MIN_Z,FLOOR_WIDTH,FLOOR_DEPTH,LIGHT_DIRECTION,makeFloorLightmap}=WarehouseLighting;
@@ -311,7 +312,10 @@ function renderArticlePopup(){
  popupRows=rows.length;fallback.textContent=rows.join('\n');
 }
 function showArticleFallback(){
- articlePopup.hidden=true;$('article-fallback').hidden=!popupRows||!selected||editing;
+ if(!articlePopup.hidden)articlePopup.hidden=true;
+ const fallback=$('article-fallback');
+ const hidden=!popupRows||!selected||editing;
+ if(fallback.hidden!==hidden)fallback.hidden=hidden;
 }
 function placeArticlePopup(xy,off,w,h){
  const fallback=$('article-fallback');
@@ -331,8 +335,18 @@ function placeArticlePopup(xy,off,w,h){
  fallback.hidden=true;articlePopup.hidden=false;articlePopup.style.left=pos.left+'px';articlePopup.style.top=pos.top+'px';
 }
 function tag(text,point){const el=document.createElement(point?'button':'span');el.className=point?'tag scene-pin':'tag';el.textContent=text;if(point){el.type='button';el.setAttribute('aria-label','Перейти к точке '+point.name);el.setAttribute('aria-pressed',String(point.id===origin?.id));el.dataset.pointId=point.id;el.onclick=e=>{if(e.detail===0)choosePoint(point);};}labels.appendChild(el);return el;}
-function project(pos){let v=sub(pos,basis.eye),d=dot(v,basis.forward);if(d<.3)return null;let x=dot(v,basis.right)*basis.zoom/(basis.aspect*d),y=dot(v,basis.up)*basis.zoom/d;return [(x+1)*canvas.clientWidth/2,(1-y)*canvas.clientHeight/2];}
-function place(el,p){const xy=project(p);el.hidden=!xy||xy[0]<0||xy[1]<0||xy[0]>canvas.clientWidth||xy[1]>canvas.clientHeight;if(!el.hidden){el.style.left=xy[0]+'px';el.style.top=xy[1]+'px';}}
+function project(pos,width,height){
+ const v=sub(pos,basis.eye),d=dot(v,basis.forward);
+ if(d<.3)return null;
+ const x=dot(v,basis.right)*basis.zoom/(basis.aspect*d),y=dot(v,basis.up)*basis.zoom/d;
+ return [(x+1)*width/2,(1-y)*height/2];
+}
+function place(el,p,width,height){
+ const xy=project(p,width,height);
+ const hidden=!xy||xy[0]<0||xy[1]<0||xy[0]>width||xy[1]>height;
+ if(el.hidden!==hidden)el.hidden=hidden;
+ if(!hidden){el.style.left=xy[0]+'px';el.style.top=xy[1]+'px';}
+}
 function drawCanvas(w,h){
  ctx.fillStyle='#1b2633';ctx.fillRect(0,0,w,h);
  const faces=[],geometry=vertices,near=.22;
@@ -349,17 +363,89 @@ function drawCanvas(w,h){
  for(const f of faces){ctx.beginPath();f.pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='rgb('+f.color.map(n=>Math.round(n*255)).join(',')+')';ctx.fill();}
 }
 // Use the physical display resolution, bounded by a GPU-friendly pixel budget.
-function renderPixelRatio(width,height,dpr,webgl){
+function renderPixelRatio(width,height,dpr,webgl,mobileWalk){
  const area=Math.max(1,width*height);
- return Math.min(Math.max(1,dpr),webgl?3:2,Math.sqrt((webgl?3200000:1600000)/area));
+ const pixelBudget=mobileWalk?1200000:webgl?3200000:1600000;
+ return Math.min(Math.max(1,dpr),webgl&&!mobileWalk?3:2,Math.sqrt(pixelBudget/area));
 }
-function frame(t){frameQueued=false;if(contextLost||document.hidden)return;flushGesture();if(animation&&pausedAt===null||touch.active())scheduleFrame();if(animation&&pausedAt===null){let u=clamp((t-animation.start)/animation.duration,0,1),k=animation.linear?u:u*u*(3-2*u);
-for(const key of ['yaw','pitch','distance','fov'])cam[key]=animation.from[key]+(animation.to[key]-animation.from[key])*k;
-if(animation.eyeFrom){const eye=animation.eyeFrom.map((x,i)=>x+(animation.eyeTo[i]-x)*k);cam.target=targetFromEye(eye,cam.yaw,cam.pitch,cam.distance);}
-else cam.target=animation.from.target.map((x,i)=>x+(animation.to.target[i]-x)*k);
-if(walking&&animation.gpsSegment){gpsPoint=WarehouseLayout.gpsSample(animation.gpsSegment,u);const done=gpsDone+animation.gpsSegment.length*u;$('route-progress').value=gpsTotal?100*done/gpsTotal:100;$('route-distance').textContent='Осталось ≈ '+Math.ceil(Math.max(0,gpsTotal-done))+' м';}
-if(u>=1){if(animation.gpsSegment)gpsDone+=animation.gpsSegment.length;animation=null;if(flight.length){startWalkStep(flight.shift());}else if(walking){finishRoute();}}dirty=true;}
- const ratio=renderPixelRatio(canvas.clientWidth,canvas.clientHeight,devicePixelRatio||1,!!gl),w=Math.max(1,Math.round(canvas.clientWidth*ratio)),h=Math.max(1,Math.round(canvas.clientHeight*ratio));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;dirty=true;}if(!dirty)return;dirty=false;basis=camera();if(gl){gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);for(const k of ['eye','right','up','forward'])gl.uniform3fv(uniforms[k],basis[k]);gl.uniform1f(uniforms.aspect,basis.aspect);gl.uniform1f(uniforms.zoom,basis.zoom);gl.drawArrays(gl.TRIANGLES,0,count);}else drawCanvas(w,h);const gpsXY=gpsPoint&&routePath.length?project([gpsPoint.x,.18,gpsPoint.z]):null;gpsMarker.hidden=!gpsXY;if(gpsXY){gpsMarker.style.left=gpsXY[0]+'px';gpsMarker.style.top=gpsXY[1]+'px';gpsMarker.style.setProperty('--heading',gpsPoint.angle+'deg');}for(const m of markers){place(m.el,m.pos);}for(const m of landmarkLabels)place(m.el,m.pos);if(selected&&!(walking&&walkView)){const aisle=streets.find(s=>s.id===selected.street);const side=Math.sign((aisle?.x??selected.x)-selected.x);const xy=project([selected.x+side*.64,selected.y+.20,selected.z]);const w=canvas.clientWidth,h=canvas.clientHeight;const off=!xy||xy[0]<45||xy[0]>w-45||xy[1]<24||xy[1]>h-35;selectionTag.hidden=false;selectionTag.classList.toggle('offscreen',off);selectionTag.textContent=(off?'Цель: ':'')+(editing&&editIds.length?editIds.join(' + '):selected.id);selectionTag.style.left=(xy?clamp(xy[0],65,Math.max(65,w-65)):w/2)+'px';selectionTag.style.top=(xy?clamp(xy[1],48,Math.max(48,h-45)):55)+'px';placeArticlePopup([xy?clamp(xy[0],65,Math.max(65,w-65)):w/2,xy?clamp(xy[1],48,Math.max(48,h-45)):55],off,w,h);}else{selectionTag.hidden=true;if(selected&&walking&&!editing)showArticleFallback();else{articlePopup.hidden=true;$('article-fallback').hidden=true;}}}
+function frame(t){
+ frameQueued=false;
+ if(contextLost||document.hidden)return;
+ flushGesture();
+ const width=canvas.clientWidth,height=canvas.clientHeight;
+ const animating=animation&&pausedAt===null;
+ if(animating||touch.active())scheduleFrame();
+ if(animating){
+  const u=clamp((t-animation.start)/animation.duration,0,1);
+  const k=animation.linear?u:u*u*(3-2*u);
+  for(const key of ['yaw','pitch','distance','fov'])cam[key]=animation.from[key]+(animation.to[key]-animation.from[key])*k;
+  if(animation.eyeFrom){
+   const eye=animation.eyeFrom.map((x,i)=>x+(animation.eyeTo[i]-x)*k);
+   cam.target=targetFromEye(eye,cam.yaw,cam.pitch,cam.distance);
+  }else cam.target=animation.from.target.map((x,i)=>x+(animation.to.target[i]-x)*k);
+  if(walking&&animation.gpsSegment){
+   gpsPoint=WarehouseLayout.gpsSample(animation.gpsSegment,u);
+   const done=gpsDone+animation.gpsSegment.length*u;
+   $('route-progress').value=gpsTotal?100*done/gpsTotal:100;
+   const distance=$('route-distance');
+   const text='Осталось ≈ '+Math.ceil(Math.max(0,gpsTotal-done))+' м';
+   if(distance.textContent!==text)distance.textContent=text;
+  }
+  if(u>=1){
+   if(animation.gpsSegment)gpsDone+=animation.gpsSegment.length;
+   animation=null;
+   if(flight.length)startWalkStep(flight.shift());
+   else if(walking)finishRoute();
+  }
+  dirty=true;
+ }
+ // Fewer pixels during the walk cut the cost of both material and lightmap sampling.
+ // Keep the same resolution during a pause and restore full detail after the walk.
+ const firstPerson=walking&&walkView;
+ const mobileWalk=firstPerson&&(width<=760||height<=450||touchDisplay.matches);
+ const ratio=renderPixelRatio(width,height,devicePixelRatio||1,!!gl,mobileWalk);
+ const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio));
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;dirty=true;}
+ if(!dirty)return;
+ dirty=false;
+ basis=camera();
+ if(gl){
+  gl.viewport(0,0,w,h);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  for(const key of ['eye','right','up','forward'])gl.uniform3fv(uniforms[key],basis[key]);
+  gl.uniform1f(uniforms.aspect,basis.aspect);
+  gl.uniform1f(uniforms.zoom,basis.zoom);
+  gl.drawArrays(gl.TRIANGLES,0,count);
+ }else drawCanvas(w,h);
+
+ const gpsXY=gpsPoint&&routePath.length?project([gpsPoint.x,.18,gpsPoint.z],width,height):null;
+ if(gpsMarker.hidden!==!gpsXY)gpsMarker.hidden=!gpsXY;
+ if(gpsXY){
+  gpsMarker.style.left=gpsXY[0]+'px';
+  gpsMarker.style.top=gpsXY[1]+'px';
+  gpsMarker.style.setProperty('--heading',gpsPoint.angle+'deg');
+ }
+ for(const m of markers)place(m.el,m.pos,width,height);
+ for(const m of landmarkLabels)place(m.el,m.pos,width,height);
+ if(selected&&!firstPerson){
+  const aisle=streets.find(s=>s.id===selected.street);
+  const side=Math.sign((aisle?.x??selected.x)-selected.x);
+  const xy=project([selected.x+side*.64,selected.y+.20,selected.z],width,height);
+  const off=!xy||xy[0]<45||xy[0]>width-45||xy[1]<24||xy[1]>height-35;
+  const x=xy?clamp(xy[0],65,Math.max(65,width-65)):width/2;
+  const y=xy?clamp(xy[1],48,Math.max(48,height-45)):55;
+  selectionTag.hidden=false;
+  selectionTag.classList.toggle('offscreen',off);
+  selectionTag.textContent=(off?'Цель: ':'')+(editing&&editIds.length?editIds.join(' + '):selected.id);
+  selectionTag.style.left=x+'px';
+  selectionTag.style.top=y+'px';
+  placeArticlePopup([x,y],off,width,height);
+ }else{
+  if(!selectionTag.hidden)selectionTag.hidden=true;
+  if(selected&&walking&&!editing)showArticleFallback();
+  else{articlePopup.hidden=true;$('article-fallback').hidden=true;}
+ }
+}
 function targetFromEye(eye,yaw,pitch,distance){return sub(eye,[distance*Math.sin(yaw)*Math.cos(pitch),distance*Math.sin(pitch),distance*Math.cos(yaw)*Math.cos(pitch)]);}
 function move(to,duration=550){
  const from={...cam,target:[...cam.target]},destination={...cam,fov:OVERVIEW_FOV,...to,yaw:cam.yaw+wrapAngle((to.yaw??cam.yaw)-cam.yaw)};
