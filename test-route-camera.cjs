@@ -41,7 +41,7 @@ function fixture(width=390,height=720,reducedMotion=false,search=''){
  };
  sandbox.window=sandbox;
  const context=vm.createContext(sandbox);
- for(const file of ['layout.js','shelf-models.js','touch-controls.js','material-textures.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),context,{filename:file});
+ for(const file of ['layout.js','shelf-models.js','touch-controls.js','material-textures.js','warehouse-lighting.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),context,{filename:file});
  const source=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
  const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,get state(){return {origin,selected,animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
  assert.match(source,/\}\)\(\);\s*$/);

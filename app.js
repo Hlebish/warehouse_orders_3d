@@ -4,26 +4,31 @@ const $=id=>document.getElementById(id), canvas=$('gl'), labels=$('labels'), sta
 const gl=canvas.getContext('webgl',{antialias:true,alpha:false});
 const ctx=gl?null:canvas.getContext('2d');if(!gl&&!ctx){$('error').hidden=false;$('error').textContent='3D-рендерер недоступен в этом браузере.';return;}
 const {TEXTURE_SIZE,SURFACE,makePixels}=WarehouseMaterials;
+const {LIGHTMAP_SIZE,FLOOR_MIN_X,FLOOR_MIN_Z,FLOOR_WIDTH,FLOOR_DEPTH,LIGHT_DIRECTION,makeFloorLightmap}=WarehouseLighting;
 const {PLAIN,CONCRETE,STEEL,WOOD,CARDBOARD}=SURFACE;
 const VERTEX_SIZE=9;
 const vsrc=`
  attribute vec3 p,c,surface;
  uniform vec3 eye,right,up,forward;
  uniform float aspect,zoom;
+ uniform vec4 floorBounds;
  varying mediump vec3 color,material;
+ varying mediump vec2 floorUV;
  void main(){
   vec3 v=p-eye;
   float d=dot(v,forward);
   gl_Position=vec4(dot(v,right)*zoom/aspect,dot(v,up)*zoom,1.00040008*d-.40008002,d);
   color=c;
   material=surface;
+  floorUV=(p.xz-floorBounds.xy)/floorBounds.zw;
  }`;
 const fsrc=`
  precision mediump float;
- uniform sampler2D surfaces;
+ uniform sampler2D surfaces,floorLight;
  varying vec3 color,material;
+ varying vec2 floorUV;
  void main(){
-  float kind=material.z;
+  float kind=abs(material.z);
   float shade=1.0;
   if(kind>0.5){
    vec4 detail=texture2D(surfaces,material.xy);
@@ -32,10 +37,11 @@ const fsrc=`
    else if(kind<3.5) shade+=(detail.b-0.502)*0.88;
    else shade+=(detail.a-0.502)*0.72;
   }
+  if(material.z < -0.5) shade*=texture2D(floorLight,floorUV).r*2.0;
   gl_FragColor=vec4(color*shade,1.0);
  }`;
 function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
-let uniforms,buffer,contextLost=false;
+let uniforms,buffer,floorPixels,contextLost=false;
 function initGL(){
  if(!gl)return;
  const program=gl.createProgram();
@@ -67,6 +73,19 @@ function initGL(){
   gl.texParameterf(gl.TEXTURE_2D,anisotropic.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,max));
  }
  gl.uniform1i(gl.getUniformLocation(program,'surfaces'),0);
+ // Baked rack shadows share the normal scene draw. Reupload only if the context is restored.
+ floorPixels??=makeFloorLightmap(sections,RACK_WIDTH);
+ gl.activeTexture(gl.TEXTURE1);
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,LIGHTMAP_SIZE,LIGHTMAP_SIZE,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,floorPixels);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ gl.uniform1i(gl.getUniformLocation(program,'floorLight'),1);
+ gl.uniform4f(gl.getUniformLocation(program,'floorBounds'),FLOOR_MIN_X,FLOOR_MIN_Z,FLOOR_WIDTH,FLOOR_DEPTH);
+ gl.activeTexture(gl.TEXTURE0);
  gl.enable(gl.DEPTH_TEST);
  gl.clearColor(.105,.15,.20,1);
 }
@@ -132,40 +151,51 @@ const SURFACE_SCALE={
  [CARDBOARD]:[.9,.9]
 };
 const QUAD_INDICES=[0,1,2,0,2,3];
+const overheadLight=norm(LIGHT_DIRECTION);
 const BOX_FACES=[
- [[0,1,2,3],.7,0,1],[[4,5,6,7],.93,0,1],
- [[0,4,7,3],.76,2,1],[[1,5,6,2],.84,2,1],
- [[3,2,6,7],1.15,0,2],[[0,1,5,4],.55,0,2]
+ [[0,1,2,3],.7,0,1,[0,0,-1]],[[4,5,6,7],.93,0,1,[0,0,1]],
+ [[0,4,7,3],.76,2,1,[-1,0,0]],[[1,5,6,2],.84,2,1,[1,0,0]],
+ [[3,2,6,7],1.15,0,2,[0,1,0]],[[0,1,5,4],.55,0,2,[0,-1,0]]
 ];
 function emitQuad(points,color,surface,uAxis,vAxis){
- const [uScale,vScale]=SURFACE_SCALE[surface];
+ const [uScale,vScale]=SURFACE_SCALE[Math.abs(surface)];
  for(const i of QUAD_INDICES){
   const point=points[i];
-  vertices.push(...point,...color,point[uAxis]*uScale,point[vAxis]*vScale,surface);
+  // Diffuse light falls off toward the bottoms of the racks, where shelves mask it.
+  const light=surface>PLAIN?.90+.14*clamp(point[1]/4.6,0,1):1;
+  vertices.push(...point,color[0]*light,color[1]*light,color[2]*light,point[uAxis]*uScale,point[vAxis]*vScale,surface);
  }
 }
-function box(x,y,z,w,h,d,hex,surface=PLAIN){
+function box(x,y,z,w,h,d,hex,surface=PLAIN,receivesFloorLight=false){
  const a=w/2,b=h/2,e=d/2;
  const v=[[-a,-b,-e],[a,-b,-e],[a,b,-e],[-a,b,-e],[-a,-b,e],[a,-b,e],[a,b,e],[-a,b,e]].map(p=>add(p,[x,y,z]));
  const color=rgb(hex),lengths=[w,h,d];
- for(const [ids,shade,u,vAxis] of BOX_FACES){
+ for(const [ids,shade,u,vAxis,normal] of BOX_FACES){
   // Align wood grain and steel streaks with the length of the face.
   const flip=(surface===WOOD||surface===STEEL)&&lengths[vAxis]>lengths[u];
-  emitQuad(ids.map(i=>v[i]),color.map(n=>Math.min(n*shade,1)),surface,flip?vAxis:u,flip?u:vAxis);
+  // A negative material marks the top of a floor slab as a lightmap receiver.
+  const floorTop=receivesFloorLight&&normal[1]===1;
+  const diffuse=.73+.10*normal[1]+.37*Math.max(0,dot(normal,overheadLight));
+  const brightness=surface===PLAIN||floorTop?shade:.42*shade+.58*diffuse;
+  emitQuad(ids.map(i=>v[i]),color.map(n=>Math.min(n*brightness,1)),floorTop?-surface:surface,flip?vAxis:u,flip?u:vAxis);
  }
 }
+function floorBox(x,y,z,w,h,d,hex){box(x,y,z,w,h,d,hex,CONCRETE,true);}
 function meshQuad(points,hex,shade=1,surface=PLAIN){
- const color=rgb(hex).map(n=>Math.min(n*shade,1));
- if(surface===PLAIN){emitQuad(points,color,surface,0,1);return;}
- const [nx,ny,nz]=cross(sub(points[1],points[0]),sub(points[2],points[0])).map(Math.abs);
+ const color=rgb(hex);
+ if(surface===PLAIN){emitQuad(points,color.map(n=>Math.min(n*shade,1)),surface,0,1);return;}
+ const normal=cross(sub(points[1],points[0]),sub(points[2],points[0]));
+ const length=Math.hypot(...normal);
+ const diffuse=length?.90+.22*Math.abs(dot(normal,overheadLight))/length:1;
+ const [nx,ny,nz]=normal.map(Math.abs);
  const [u,v]=ny>=nx&&ny>=nz?[0,2]:nx>=nz?[2,1]:[0,1];
- emitQuad(points,color,surface,u,v);
+ emitQuad(points,color.map(n=>Math.min(n*shade*diffuse,1)),surface,u,v);
 }
 function rackBrace(x1,y1,x2,y2,z){const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy),nx=-dy/len*.018,ny=dx/len*.018,t=.022;const p=[[x1+nx,y1+ny,z-t],[x2+nx,y2+ny,z-t],[x2-nx,y2-ny,z-t],[x1-nx,y1-ny,z-t]],q=p.map(v=>[v[0],v[1],v[2]+2*t]);meshQuad(p,'83949f',.85,STEEL);meshQuad(q,'a9b6bf',1,STEEL);for(let i=0;i<4;i++)meshQuad([p[i],p[(i+1)%4],q[(i+1)%4],q[i]],'82919b',.9,STEEL);}
 // Orientation landmarks only: approximate geometry, no extra stock cells.
 function buildLandmarks(){
  // Open north end: show adjoining warehouse floor continuing beyond our racks.
- box(0,-.18,-16.6,33,.32,8,'505960',CONCRETE);
+ floorBox(0,-.18,-16.6,33,.32,8,'505960');
  // Side walls continue in the same direction, without a closing end wall.
  for(const x of [-16.4,16.4])box(x,.22,-16.6,.23,.5,8,'8995a0',CONCRETE);
  // Subtle boundary stripe and longitudinal guide lines on the adjoining floor.
@@ -173,7 +203,7 @@ function buildLandmarks(){
  for(const {x} of streets)box(x,.006,-16.6,.07,.02,8,'788994');
  // Staircase at the south end of S5. It sits outside the addressable floor.
  const x=12.4,z=11.4,steps=7,rise=.20,run=.32,width=1.65;
- box(x,-.18,z+1.12,2.25,.32,2.5,'59626a',CONCRETE);
+ floorBox(x,-.18,z+1.12,2.25,.32,2.5,'59626a');
  for(let i=0;i<steps;i++){
   const height=(i+1)*rise;
   box(x,height/2,z+(i+.5)*run,width,height,run,'a1adb8',CONCRETE);
@@ -200,12 +230,12 @@ function buildPackingTable(){
  box(x-.65,1.232,z,.055,.004,.32,'e6c893');
  for(let i=0;i<4;i++)box(x+.68,.957+i*.014,z,.56,.014,.36,i%2?'ad865a':'c49b69',CARDBOARD);
 }
-function build(){vertices=[];box(0,-.18,-.6,33,.32,24,'59626a',CONCRETE);
+function build(){vertices=[];floorBox(0,-.18,-.6,33,.32,24,'59626a');
  buildLandmarks();
  // low perimeter walls, leaving an opening at the ramp and adjoining warehouse
  box(16.4,.22,-.6,.23,.5,24,'8995a0',CONCRETE);box(-16.4,.22,-7.3,.23,.5,10,'8995a0',CONCRETE);box(-16.4,.22,7.8,.23,.5,7.2,'8995a0',CONCRETE);
  // central cross aisle, access ramp and photo zone
- box(0,.003,2.95,32,.018,3.66,'6b7479',CONCRETE);box(-15.3,.04,3.0,2,.07,2.5,'72916c',CONCRETE);box(-14.2,.025,8.7,2.6,.04,3.7,'6c8198',CONCRETE);
+ floorBox(0,.003,2.95,32,.018,3.66,'6b7479');floorBox(-15.3,.04,3.0,2,.07,2.5,'72916c');floorBox(-14.2,.025,8.7,2.6,.04,3.7,'6c8198');
  for(const {x} of streets){box(x,.006,-.7,.07,.02,22,'a0a9a8');}
  for(let i=1;i<routePath.length;i++){const p=routePath[i-1],q=routePath[i];box((p.x+q.x)/2,.051,(p.z+q.z)/2,Math.abs(p.x-q.x)+.32,.025,Math.abs(p.z-q.z)+.32,'25485d');box((p.x+q.x)/2,.075,(p.z+q.z)/2,Math.abs(p.x-q.x)+.18,.035,Math.abs(p.z-q.z)+.18,'62ccff');}
  if(routePath.length){const first=routePath[0],last=routePath.at(-1);box(first.x,.10,first.z,.52,.06,.52,'a9e878');box(last.x,.10,last.z,.58,.06,.58,'f5ca63');}
