@@ -175,13 +175,6 @@ function mapLinkQuery(query){
  return {article,addresses};
 }
 
-function orderStreetStart(cell,points,route,streets){
- const origin=cell&&points.find(p=>p.id===cell.street);
- if(!origin)return null;
- const plan=walkingPlan(origin,cell,route,streets);
- return plan.length?{origin,pose:plan[0].pose}:null;
-}
-
 // North stays up while a shallow tilt reveals the fronts of the racks.
 const mapPitch=68*Math.PI/180;
 function tiltedMapPose(target,halfWidth,halfDepth,aspect,halfFov,margin){
@@ -267,5 +260,5 @@ function gpsPlan(path,cell,aspect,halfFov){
 }
 function gpsSample(s,u){u=Math.max(0,Math.min(1,u));const p=u===0?s.from:u===1?s.to:{x:s.from.x+(s.to.x-s.from.x)*u,z:s.from.z+(s.to.z-s.from.z)*u};return {...p,angle:Math.atan2(s.to.x-s.from.x,-(s.to.z-s.from.z))*180/Math.PI};}
 function routeDistance(path){return path.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-path[i].x,p.z-path[i].z),0);}
-const layout={gpsPlan,gpsSample,unmappedS1E,unmappedLongE,unmappedAddresses,inventoryLines,cellTone,routeDistance,cellFocusPose,arrivalPose,linkedCellMatches,articlePopupPosition,cells,racks,streets,search,searchDetails,cellArticles,normalizeAddress,applyInventory,walkingPlan,orderStreetStart,streetOverviewPose,exactArticleMatches,mapLinkQuery,STREET_SPACING,RACK_WIDTH,RACK_OFFSET,AISLE_WIDTH,...navigation(streets),sections:rackSections(cells,racks)}; if(typeof module!=='undefined')module.exports=layout;else root.WarehouseLayout=layout;
+const layout={gpsPlan,gpsSample,unmappedS1E,unmappedLongE,unmappedAddresses,inventoryLines,cellTone,routeDistance,cellFocusPose,arrivalPose,linkedCellMatches,articlePopupPosition,cells,racks,streets,search,searchDetails,cellArticles,normalizeAddress,applyInventory,walkingPlan,streetOverviewPose,exactArticleMatches,mapLinkQuery,STREET_SPACING,RACK_WIDTH,RACK_OFFSET,AISLE_WIDTH,...navigation(streets),sections:rackSections(cells,racks)}; if(typeof module!=='undefined')module.exports=layout;else root.WarehouseLayout=layout;
 })(globalThis);

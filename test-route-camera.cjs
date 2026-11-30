@@ -6,7 +6,7 @@ const vm=require('node:vm');
 
 // Run the real application with a minimal browser surface and a controlled clock.
 // Export closure state only in this test's in-memory copy of app.js.
-function fixture(width=390,height=720,reducedMotion=false){
+function fixture(width=390,height=720,reducedMotion=false,search=''){
  let now=0;
  const elements=new Map(),uniforms=new Map();
  class Element{
@@ -33,8 +33,8 @@ function fixture(width=390,height=720,reducedMotion=false){
  },{get:(object,key)=>key in object?object[key]:(()=>{})});
  element('gl').getContext=type=>type==='webgl'?gl:null;
  const document={hidden:false,activeElement:null,getElementById:element,createElement:()=>new Element(),createDocumentFragment:()=>Object.assign(new Element(),{fragment:true}),addEventListener(){}};
- const storage=new Map();
- const sandbox={console,document,URLSearchParams,performance:{now:()=>now},devicePixelRatio:1,location:{search:''},
+ const storage=new Map([['warehouse3d.origin','S4']]);
+ const sandbox={console,document,URLSearchParams,performance:{now:()=>now},devicePixelRatio:1,location:{search},
   localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
   requestAnimationFrame(){},matchMedia:()=>({matches:reducedMotion}),
   innerWidth:width,innerHeight:height,addEventListener(){},visualViewport:{addEventListener(){}}
@@ -43,7 +43,7 @@ function fixture(width=390,height=720,reducedMotion=false){
  const context=vm.createContext(sandbox);
  for(const file of ['layout.js','shelf-models.js','touch-controls.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),context,{filename:file});
  const source=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
- const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,get state(){return {animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
+ const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,get state(){return {origin,selected,animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
  assert.match(source,/\}\)\(\);\s*$/);
  vm.runInContext(source.replace(/\}\)\(\);\s*$/,hook+'})();'),context,{filename:'app.js'});
  const api=context.routeTest;
@@ -152,3 +152,14 @@ for(const [width,height] of [[390,720],[1200,680]]){
  near(app.api.cam.fov,65,'reduced-motion arrival restores lens');
 }
 console.log('Route camera passed: first person, wide FOV, fixed-eye turns, pause, speed, stop, arrival, overview and reduced motion.');
+
+for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
+ const app=fixture(390,720,false,search);
+ assert.equal(app.element('route-origin').value,'S1');
+ if(search.includes('cell=')){
+  assert.equal(app.api.state.selected.id,'S3-K-7');
+  app.api.choosePoint(app.layout.points.find(p=>p.id==='S2'));
+  app.api.select(app.layout.cells.find(c=>c.street==='S5'));
+  assert.equal(app.api.state.origin.id,'S2');
+ }
+}
