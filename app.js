@@ -52,8 +52,8 @@ function scheduleFrame(){if(!frameQueued&&!contextLost){frameQueued=true;request
 function invalidate(){dirty=true;scheduleFrame();}
 const mul=(a,k)=>a.map(x=>x*k),add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),norm=a=>mul(a,1/Math.hypot(...a)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
-const HALF_FOV=65*Math.PI/360;
-const cam={target:[0,0,0],yaw:.24,pitch:.78,distance:47};
+const OVERVIEW_FOV=65,WALK_FOV=110,HALF_FOV=OVERVIEW_FOV*Math.PI/360;
+const cam={target:[0,0,0],yaw:.24,pitch:.78,distance:47,fov:OVERVIEW_FOV};
 const wrapAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 let basis;
 function cameraAxes(yaw,pitch){
@@ -62,7 +62,7 @@ function cameraAxes(yaw,pitch){
  const cp=Math.abs(Math.abs(pitch)-Math.PI/2)<1e-9?0:Math.cos(pitch);
  return {right:[cy,0,-sy],up:[-sy*sp,cp,-cy*sp],forward:[-sy*cp,-sp,-cy*cp]};
 }
-function camera(){const {target,yaw,pitch,distance}=cam;const axes=cameraAxes(yaw,pitch);const eye=sub(target,mul(axes.forward,distance));return {eye,...axes,aspect:canvas.width/canvas.height,zoom:1/Math.tan(HALF_FOV)};}
+function camera(){const {target,yaw,pitch,distance,fov}=cam;const axes=cameraAxes(yaw,pitch);const eye=sub(target,mul(axes.forward,distance));return {eye,...axes,aspect:canvas.width/canvas.height,zoom:1/Math.tan(fov*Math.PI/360)};}
 const rgb=h=>[parseInt(h.slice(0,2),16)/255,parseInt(h.slice(2,4),16)/255,parseInt(h.slice(4,6),16)/255];
 function box(x,y,z,w,h,d,hex){const a=w/2,b=h/2,e=d/2;const v=[[-a,-b,-e],[a,-b,-e],[a,b,-e],[-a,b,-e],[-a,-b,e],[a,-b,e],[a,b,e],[-a,b,e]].map(p=>add(p,[x,y,z]));const color=rgb(hex);for(const [ids,shade] of [[[0,1,2,3],.7],[[4,5,6,7],.93],[[0,4,7,3],.76],[[1,5,6,2],.84],[[3,2,6,7],1.15],[[0,1,5,4],.55]]){let c=color.map(n=>Math.min(n*shade,1));for(const i of [0,1,2,0,2,3])vertices.push(...v[ids[i]],...c);}}
 function meshQuad(points,hex,shade=1){const color=rgb(hex).map(n=>Math.min(n*shade,1));for(const i of [0,1,2,0,2,3])vertices.push(...points[i],...color);}
@@ -225,14 +225,22 @@ function renderPixelRatio(width,height,dpr,webgl){
  return Math.min(Math.max(1,dpr),webgl?3:2,Math.sqrt((webgl?3200000:1600000)/area));
 }
 function frame(t){frameQueued=false;if(contextLost||document.hidden)return;flushGesture();if(animation&&pausedAt===null||touch.active())scheduleFrame();if(animation&&pausedAt===null){let u=clamp((t-animation.start)/animation.duration,0,1),k=animation.linear?u:u*u*(3-2*u);
-for(const key of ['yaw','pitch','distance'])cam[key]=animation.from[key]+(animation.to[key]-animation.from[key])*k;
+for(const key of ['yaw','pitch','distance','fov'])cam[key]=animation.from[key]+(animation.to[key]-animation.from[key])*k;
 if(animation.eyeFrom){const eye=animation.eyeFrom.map((x,i)=>x+(animation.eyeTo[i]-x)*k);cam.target=targetFromEye(eye,cam.yaw,cam.pitch,cam.distance);}
 else cam.target=animation.from.target.map((x,i)=>x+(animation.to.target[i]-x)*k);
 if(walking&&animation.gpsSegment){gpsPoint=WarehouseLayout.gpsSample(animation.gpsSegment,u);const done=gpsDone+animation.gpsSegment.length*u;$('route-progress').value=gpsTotal?100*done/gpsTotal:100;$('route-distance').textContent='Осталось ≈ '+Math.ceil(Math.max(0,gpsTotal-done))+' м';}
 if(u>=1){if(animation.gpsSegment)gpsDone+=animation.gpsSegment.length;animation=null;if(flight.length){startWalkStep(flight.shift());}else if(walking){finishRoute();}}dirty=true;}
  const ratio=renderPixelRatio(canvas.clientWidth,canvas.clientHeight,devicePixelRatio||1,!!gl),w=Math.max(1,Math.round(canvas.clientWidth*ratio)),h=Math.max(1,Math.round(canvas.clientHeight*ratio));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;dirty=true;}if(!dirty)return;dirty=false;basis=camera();if(gl){gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);for(const k of ['eye','right','up','forward'])gl.uniform3fv(uniforms[k],basis[k]);gl.uniform1f(uniforms.aspect,basis.aspect);gl.uniform1f(uniforms.zoom,basis.zoom);gl.drawArrays(gl.TRIANGLES,0,count);}else drawCanvas(w,h);const gpsXY=gpsPoint&&routePath.length?project([gpsPoint.x,.18,gpsPoint.z]):null;gpsMarker.hidden=!gpsXY;if(gpsXY){gpsMarker.style.left=gpsXY[0]+'px';gpsMarker.style.top=gpsXY[1]+'px';gpsMarker.style.setProperty('--heading',gpsPoint.angle+'deg');}for(const m of markers){place(m.el,m.pos);}for(const m of landmarkLabels)place(m.el,m.pos);if(selected&&!(walking&&walkView)){const aisle=streets.find(s=>s.id===selected.street);const side=Math.sign((aisle?.x??selected.x)-selected.x);const xy=project([selected.x+side*.64,selected.y+.20,selected.z]);const w=canvas.clientWidth,h=canvas.clientHeight;const off=!xy||xy[0]<45||xy[0]>w-45||xy[1]<24||xy[1]>h-35;selectionTag.hidden=false;selectionTag.classList.toggle('offscreen',off);selectionTag.textContent=(off?'Цель: ':'')+(editing&&editIds.length?editIds.join(' + '):selected.id);selectionTag.style.left=(xy?clamp(xy[0],65,Math.max(65,w-65)):w/2)+'px';selectionTag.style.top=(xy?clamp(xy[1],48,Math.max(48,h-45)):55)+'px';placeArticlePopup([xy?clamp(xy[0],65,Math.max(65,w-65)):w/2,xy?clamp(xy[1],48,Math.max(48,h-45)):55],off,w,h);}else{selectionTag.hidden=true;if(selected&&walking&&!editing)showArticleFallback();else{articlePopup.hidden=true;$('article-fallback').hidden=true;}}}
 function targetFromEye(eye,yaw,pitch,distance){return sub(eye,[distance*Math.sin(yaw)*Math.cos(pitch),distance*Math.sin(pitch),distance*Math.cos(yaw)*Math.cos(pitch)]);}
-function move(to,duration=550){animation={start:performance.now(),duration:matchMedia('(prefers-reduced-motion: reduce)').matches?1:duration,from:{...cam,target:[...cam.target]},to:{...cam,...to,yaw:cam.yaw+wrapAngle((to.yaw??cam.yaw)-cam.yaw)}};scheduleFrame();}
+function move(to,duration=550){
+ const from={...cam,target:[...cam.target]},destination={...cam,fov:OVERVIEW_FOV,...to,yaw:cam.yaw+wrapAngle((to.yaw??cam.yaw)-cam.yaw)};
+ animation={start:performance.now(),duration:matchMedia('(prefers-reduced-motion: reduce)').matches?1:duration,from,to:destination};
+ if(to.eye){
+  animation.eyeFrom=camera().eye;animation.eyeTo=[...to.eye];
+  destination.target=targetFromEye(to.eye,destination.yaw,destination.pitch,destination.distance);
+ }
+ scheduleFrame();
+}
 function stopFlight(){const was=walking;flight=[];animation=null;walking=false;hiddenAt=null;pausedAt=null;if(was){invalidate();updateActions();$('route-caption').textContent='Маршрут остановлен';}}
 const WALK_SPEEDS=[.5,.75,1,1.25,1.5,2,3];
 function validWalkSpeed(value){const n=Number(value);return WALK_SPEEDS.includes(n)?n:3;}
@@ -252,12 +260,16 @@ function setWalkSpeed(value){
 }
 function startWalkStep(step){
  routeStep++;
- if(step.phase==='approach'){move(step.pose,450);animation.phase='approach';$('route-caption').textContent='Маршрут сверху';return;}
- const segment=step.segment;gpsPoint=WarehouseLayout.gpsSample(segment,0);
- const duration=Math.max(160,segment.length*440);
- move({target:[...cam.target],yaw:cam.yaw,pitch:cam.pitch,distance:cam.distance},duration/walkSpeed);
- animation.phase='walk';animation.baseDuration=duration;animation.reducedMotion=animation.duration===1;animation.linear=true;animation.gpsSegment=segment;
- $('route-caption').textContent='К '+selected.id+' · по схеме';
+ walkView=step.phase!=='approach';
+ move({...step.pose,fov:walkView?WALK_FOV:OVERVIEW_FOV},step.duration/(step.phase==='walk'?walkSpeed:1));
+ animation.phase=step.phase;
+ if(step.phase==='walk'){
+  const [x,,z]=animation.eyeFrom,[tx,,tz]=animation.eyeTo;
+  const segment={from:{x,z},to:{x:tx,z:tz},length:Math.hypot(tx-x,tz-z)};
+  animation.baseDuration=step.duration;animation.reducedMotion=animation.duration===1;animation.linear=true;animation.gpsSegment=segment;
+  gpsPoint=WarehouseLayout.gpsSample(segment,0);
+ }
+ $('route-caption').textContent=step.phase==='approach'?'К началу маршрута':step.phase==='descend'?'Переход от первого лица':'К '+selected.id+' · от первого лица';
 }
 function overview(top=false){stopFlight();walkView=false;const fit=wideStreetPose({x:0,z:-.6});move(top?fit:{target:[0,0,-.5],yaw:.24,pitch:.78,distance:Math.max(47,fit.distance)});}
 function clearRoute(rebuild=true){stopFlight();routePath=[];gpsPoint=null;gpsDone=0;gpsTotal=0;routeArrived=false;routeStep=0;routeSteps=0;if(rebuild)build();updateNavigationMarkers();updateActions();}
@@ -267,7 +279,7 @@ function focusOrderStreet(cell){
  const start=orderStreetStart(cell,points,route,streets);
  if(!start)return;
  stopFlight();origin=start.origin;walkView=false;
- Object.assign(cam,wideStreetPose(origin));
+ Object.assign(cam,wideStreetPose(origin),{fov:OVERVIEW_FOV});
  basis=camera();invalidate();
 }
 function renderCellDetail(){renderArticlePopup();}
@@ -415,6 +427,7 @@ function wideStreetPose(p){const rect=canvas.getBoundingClientRect();const w=rec
 function navigationDistance(width,height){const aspect=Math.max(.25,canvas.clientWidth/Math.max(1,canvas.clientHeight));return Math.max(height,width/aspect)/(2*Math.tan(HALF_FOV));}
 function finishRoute(){
  walking=false;
+ walkView=false;
  routeArrived=true;
  gpsPoint=null;
  updateActions();
@@ -430,10 +443,10 @@ function flyRoute(){
  if(!selected)return;
  if(!hasStreetOrigin()){$('route-caption').textContent='Сначала выберите свою улицу S1–S5';$('route-origin').focus();return;}
  stopFlight();routePath=route(origin,selected);
- const plan=WarehouseLayout.gpsPlan(routePath,selected,canvas.clientWidth/Math.max(1,canvas.clientHeight),HALF_FOV);if(!plan)return;
- walking=true;routeArrived=false;routeStep=0;walkView=false;gpsDone=0;gpsTotal=plan.total;
- gpsPoint=plan.segments.length?WarehouseLayout.gpsSample(plan.segments[0],0):{...routePath[0],angle:0};
- flight=[{phase:'approach',pose:plan.pose},...plan.segments.map(segment=>({phase:'walk',segment}))];
+ const plan=walkingPlan(origin,selected,route,streets);if(!plan.length)return;
+ walking=true;routeArrived=false;routeStep=0;walkView=false;gpsDone=0;gpsTotal=routeDistance(routePath);
+ gpsPoint={...routePath[0],angle:0};
+ flight=plan;
  routeSteps=flight.length;build();updateNavigationMarkers();updateActions();startWalkStep(flight.shift());
  $('message').textContent='Маршрут: '+origin.name+' → '+selected.id;
 }
@@ -451,7 +464,7 @@ $('pause-route').onclick=()=>{
  if(!walking||!animation)return;
  const now=performance.now();
  if(pausedAt===null){pausedAt=now;$('route-caption').textContent='На паузе · '+selected.id;}
- else{animation.start+=now-pausedAt;pausedAt=null;$('route-caption').textContent='К '+selected.id+' · по схеме';scheduleFrame();}
+ else{animation.start+=now-pausedAt;pausedAt=null;$('route-caption').textContent='К '+selected.id+' · от первого лица';scheduleFrame();}
  $('pause-route').textContent=pausedAt===null?'Пауза':'Продолжить';
 };
 $('restore-cell').onclick=restoreLastCell;
@@ -467,7 +480,7 @@ $('search-form').onsubmit=e=>{e.preventDefault();releaseSearchFocus();if(!$('sea
 function rayPick(x,y){const rect=canvas.getBoundingClientRect();let nx=2*(x-rect.left)/rect.width-1,ny=1-2*(y-rect.top)/rect.height;const dir=norm(add(add(basis.forward,mul(basis.right,nx*basis.aspect/basis.zoom)),mul(basis.up,ny/basis.zoom)));let best=Infinity,hit=null;for(const c of cells){let lo=0,hi=Infinity;for(let i=0;i<3;i++){let center=[c.x,c.y,c.z][i],size=[c.w,c.h,c.d][i]/2,origin=basis.eye[i];if(Math.abs(dir[i])<1e-8){if(origin<center-size||origin>center+size){hi=-1;break;}continue;}let a=(center-size-origin)/dir[i],b=(center+size-origin)/dir[i];lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));}if(lo<=hi&&lo<best){best=lo;hit=c;}}if(editing){if(hit)pickEdit(hit);else setEditSelection([]);return;}if(hit){hits=[];lastQuery='';linkedOrder=null;manualOrigin=false;$('search').value='';updateSearchReset();$('results').hidden=true;$('message').textContent='Выбрано на модели.';select(hit);}else if(selected||lastQuery||routePath.length)clearSelection();}
 // Pan in the camera's viewing plane, including world height when tilted.
 function pan(dx,dy){
- const scale=2*cam.distance*Math.tan(HALF_FOV)/Math.max(1,canvas.clientHeight);
+ const scale=2*cam.distance*Math.tan(cam.fov*Math.PI/360)/Math.max(1,canvas.clientHeight);
  const {right,up}=cameraAxes(cam.yaw,cam.pitch);
  cam.target=add(cam.target,add(mul(right,-dx*scale),mul(up,dy*scale)));
  invalidate();
@@ -478,7 +491,7 @@ function constrainTouchTarget(){
 }
 function planeOffset(state,point,width,height){
  const axes=cameraAxes(state.yaw,state.pitch);
- const scale=2*state.distance*Math.tan(HALF_FOV)/Math.max(1,height);
+ const scale=2*state.distance*Math.tan((state.fov??OVERVIEW_FOV)*Math.PI/360)/Math.max(1,height);
  return add(mul(axes.right,(point.x-width/2)*scale),mul(axes.up,(height/2-point.y)*scale));
 }
 function pinchAt(state,point,width,height,ratio){
