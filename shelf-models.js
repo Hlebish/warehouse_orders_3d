@@ -112,19 +112,19 @@ function envelope(quad,rows,z,base,lean,thickness,color,accent,cardboard){
 // Three distinct silhouettes per category, inspired by the warehouse photos.
 // Profile columns: normalized horizontal position, lower edge, upper edge.
 const WING_PROFILES=[
- [[-.5,.08,.39],[-.38,.018,.49],[-.24,0,.28],[-.10,0,.20],[.07,0,.21],[.22,.008,.32],[.35,.035,.79],[.46,.07,1],[.5,.11,.84]],
- [[-.5,.12,.72],[-.38,.025,.87],[-.23,0,.52],[-.08,0,.38],[.10,0,.36],[.27,.015,.60],[.40,.035,1],[.50,.12,.91]],
- [[-.5,.13,.53],[-.41,.04,.65],[-.26,0,.42],[-.09,0,.25],[.10,0,.30],[.25,.025,.59],[.38,.04,.88],[.47,.065,1],[.50,.12,.86]]
+ [[-.5,.08,.39],[-.38,.018,.49],[-.24,0,.28],[-.10,0,.20],[.07,0,.21],[.22,.008,.32],[.35,.17,.79],[.46,.43,1],[.5,.56,.84]],
+ [[-.5,.12,.72],[-.38,.025,.87],[-.23,0,.52],[-.08,0,.38],[.10,0,.36],[.27,.015,.60],[.40,.26,1],[.50,.53,.91]],
+ [[-.5,.13,.53],[-.41,.04,.65],[-.26,0,.42],[-.09,0,.25],[.10,0,.30],[.25,.025,.59],[.38,.19,.88],[.47,.40,1],[.50,.52,.86]]
 ];
 const HOOD_PROFILES=[
- [[-.50,.11,.84],[-.40,.02,.98],[-.28,0,1],[.31,.008,.99],[.42,.035,.94],[.50,.15,.82]],
- [[-.50,.19,.71],[-.39,.035,.91],[-.25,0,1],[.24,0,1],[.40,.035,.91],[.50,.19,.71]],
- [[-.50,.045,.92],[-.43,.012,.98],[-.32,0,1],[.32,0,1],[.43,.012,.98],[.50,.045,.92]]
+ [[-.50,.11,.84],[-.40,.02,.98],[-.28,0,1],[-.16,0,.88],[.02,0,.81],[.16,.003,.85],[.31,.008,.99],[.42,.035,.94],[.50,.15,.82]],
+ [[-.50,.19,.71],[-.39,.035,.91],[-.25,0,1],[-.15,0,.86],[0,0,.78],[.14,0,.85],[.24,0,1],[.40,.035,.91],[.50,.19,.71]],
+ [[-.50,.045,.92],[-.43,.012,.98],[-.32,0,1],[-.20,0,.89],[0,0,.82],[.20,0,.89],[.32,0,1],[.43,.012,.98],[.50,.045,.92]]
 ];
 const WING_STYLE=[
- {width:.96,height:.62,depth:.118,color:'c5a16a',accent:'ad4c43'},
- {width:.88,height:.555,depth:.105,color:'b99460',accent:'c7a36f'},
- {width:1,height:.59,depth:.132,color:'d0af7b',accent:'a38b64'}
+ {width:.96,height:.62,depth:.042,color:'c5a16a',accent:'ad4c43'},
+ {width:.88,height:.555,depth:.039,color:'b99460',accent:'c7a36f'},
+ {width:1,height:.59,depth:.048,color:'d0af7b',accent:'a38b64'}
 ];
 const HOOD_STYLE=[
  {width:.97,height:1.49,depth:.081,color:'c4a36e',accent:'af8c59'},
@@ -143,7 +143,7 @@ function packingPlan(b,model){
  let seed=shelfSeed(b,model);
  const random=()=>{seed=(seed+0x6D2B79F5)>>>0;let n=seed;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
  const wing=model==='wing',styles=wing?WING_STYLE:HOOD_STYLE;
- const count=wing?4+Math.floor(random()*3):10;
+ const count=wing?20:10;
  const lean=(wing?.065:.045)+random()*(wing?.045:.030);
  const pitch=(b.d-.26)/count,origin=b.z-lean*(wing?.62:1.49)/2;
  let order=[],out=[];
@@ -158,13 +158,27 @@ function wingPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
  const rows=WING_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+low*h],[b.x+side*u*w,base+high*h]]);
  envelope(quad,rows,z,base,lean,depth,color,accent,cardboard);
- const x=rows.at(-1)[0][0]+side*.001;
- const sticker=(y,height,width,tint)=>{
-  const mid=z+lean*(y-base);
-  quad([[x,y-height/2,mid-width/2],[x,y+height/2,mid-width/2],[x,y+height/2,mid+width/2],[x,y-height/2,mid+width/2]],tint,1);
+ // A printed binding follows the bent carton, including its upswept nose.
+ for(const sign of [-1,1]){
+  function printed(row,drop){
+   const [x,top]=row[1],y=top-drop;
+   return [x,y,z+lean*(y-base)+sign*(depth/2+.0008)];
+  }
+  for(let i=1;i<rows.length;i++){
+   const l=rows[i-1],r=rows[i];
+   quad([printed(l,.006),printed(r,.006),printed(r,.038),printed(l,.038)],'a54639',1);
+  }
+ }
+ // The narrow return facing the aisle carries a contrasting paper label.
+ const [endLow,endHigh]=rows.at(-1);
+ const edge=(v,t)=>{
+  const y=endLow[1]+(endHigh[1]-endLow[1])*v;
+  return [endLow[0]+side*.001,y,z+lean*(y-base)+t*depth];
  };
- sticker(base+h*.57,.075,.074,'eee9d7');
- sticker(base+h*.32,.055,.065,p.sticker);
+ const band=(lo,hi,l,r,tint)=>quad([edge(lo,l),edge(lo,r),edge(hi,r),edge(hi,l)],tint,1);
+ band(.04,.27,-.48,.48,'a54639');
+ band(.38,.65,-.39,.39,'eee9d7');
+ band(.71,.84,-.37,.37,p.sticker);
 }
 function hoodPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
@@ -192,7 +206,7 @@ function hoodPack(quad,b,base,side,p,cardboard){
  for(const sign of [-1,1]){
   const face=(u,v,layer=1.025)=>vertex(u,v,sign*layer);
   const print=(l,r,lo,hi,tint,layer)=>quad([face(l,lo,layer),face(r,lo,layer),face(r,hi,layer),face(l,hi,layer)],tint,1);
-  print(-.235,-.218,.08,.94,'af905f');
+  print(-.235,-.218,.08,.88,'af905f');
   print(-.18,.215,.60,.71,'333337');
   print(-.16,-.10,.623,.687,'d3ad53',1.05);
   print(-.08,.19,.66,.672,'efe0bb',1.05);
