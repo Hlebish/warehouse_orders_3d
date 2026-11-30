@@ -158,12 +158,12 @@ function packingPlan(b,model){
 }
 function wingPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
- const rows=WING_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+low*h],[b.x+side*u*w,base+high*h]]);
+ const rows=WING_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+(1-high)*h],[b.x+side*u*w,base+(1-low)*h]]);
  envelope(quad,rows,z,base,lean,depth,color,accent,cardboard);
  // The narrow return facing the aisle carries a contrasting paper label.
  const [endLow,endHigh]=rows.at(-1);
  const edge=(v,t)=>{
-  const y=endLow[1]+(endHigh[1]-endLow[1])*v;
+  const y=endHigh[1]-(endHigh[1]-endLow[1])*v;
   return [endLow[0]+side*.001,y,z+lean*(y-base)+t*depth];
  };
  const band=(lo,hi,l,r,tint)=>quad([edge(lo,l),edge(lo,r),edge(hi,r),edge(hi,l)],tint,1);
@@ -174,13 +174,13 @@ function wingPack(quad,b,base,side,p,cardboard){
 function hoodPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
  // Broad stamped face with chamfered shoulders. The two outer folds taper
- // into a narrower spine, the part most visible from the aisle.
+ // into a narrower spine, with folded cardboard edges.
  const profile=HOOD_PROFILES[variant];
  function vertex(u,v,layer){
   const taper=1-.34*Math.max(0,(Math.abs(u)-.28)/.22);
-  // Stored on its side: the windshield edge (v=1) faces the aisle.
+  // Stored on its side: the windshield edge (v=1) faces the back of the shelf.
   const height=h*(.5-u);
-  return [b.x+side*(v-.5)*w,base+height,z+lean*height+layer*depth*taper/2];
+  return [b.x-side*(v-.5)*w,base+height,z+lean*height+layer*depth*taper/2];
  }
  for(let i=1;i<profile.length;i++){
   const [u,bottom,top]=profile[i-1],[v,low,high]=profile[i];
@@ -209,14 +209,14 @@ function hoodPack(quad,b,base,side,p,cardboard){
    quad([face(edge*.49,.29),face(edge*.39,.16),face(edge*.38,.35),face(edge*.49,.42)],accent,1.1,cardboard);
   }
  }
- // Lapped flap, fold lines, stock sticker and barcode on the aisle-facing edge.
+ // Lapped flap, fold lines, stock sticker and barcode on the windshield edge.
  function spine(y,t){
   const u=.5-y;
   const i=profile.findIndex(column=>column[0]>=u);
   const [right,,rightTop]=profile[i], [left,,leftTop]=profile[i-1];
   const high=leftTop+(rightTop-leftTop)*(u-left)/(right-left);
   const v=vertex(u,high,t);
-  v[0]+=side*.002;
+  v[0]-=side*.002;
   return v;
  }
  function mark(low,high,l,r,tint){
@@ -232,7 +232,7 @@ function hoodPack(quad,b,base,side,p,cardboard){
  for(let j=0;j<7;j++){
   const y=.538+j*.008;
   const corners=[spine(y,-.55),spine(y,.49),spine(y+.0025,.49),spine(y+.0025,-.55)];
-  for(const c of corners)c[0]+=side*.001;
+  for(const c of corners)c[0]-=side*.001;
   quad(corners,'383838',1);
  }
 }
