@@ -386,10 +386,11 @@ function build(){
   for(const xx of [s.x-RACK_WIDTH/2+.0425,s.x+RACK_WIDTH/2-.0425]){
    for(const zz of postPositions)box(xx,2.3,zz,.085,4.6,.085,'9eabb4',STEEL);
   }
-  for(const zz of [s.z-d/2,s.z+d/2])for(let i=0;i<5;i++){const a=s.x-RACK_WIDTH/2+.05,b=s.x+RACK_WIDTH/2-.05; rackBrace(i%2?a:b,.19+i*.88,i%2?b:a,.91+i*.88,zz);}
+  const topShelfLevel=Math.max(...s.members.map(cell=>cell.levelStart));
+  for(const zz of [s.z-d/2,s.z+d/2])for(let i=0;i<topShelfLevel;i++){const a=s.x-RACK_WIDTH/2+.05,b=s.x+RACK_WIDTH/2-.05; rackBrace(i%2?a:b,.19+i*.88,i%2?b:a,.91+i*.88,zz);}
   for(const q of bays){
    const stack=lowerByBay.get(q.n);
-   for(let i=0;i<=5;i++){
+   for(let i=0;i<=topShelfLevel;i++){
     if(stack.some(c=>i>c.levelStart&&i<c.levelStart+c.levelSpan))continue;
     const lower=stack.find(c=>c.levelStart+c.levelSpan===i),upper=stack.find(c=>c.levelStart===i);
     const onFloor=i===0&&upper&&shelfIndex.get(upper.id)?.model==='wingRepair';
