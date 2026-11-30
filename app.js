@@ -826,8 +826,22 @@ function orbitDrag(dx,dy){
  cam.yaw=wrapAngle(cam.yaw-dx*speed);
  cam.pitch=clamp(cam.pitch+dy*speed*.85,0,Math.PI/2);invalidate();
 }
+const POINT_DOUBLE_TAP_MS=350;
+function tapPoint(point){
+ const now=performance.now();
+ if(animation?.tapPoint===point && now<=animation.start){
+  const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
+  move({target:[point.x,.65,point.z],distance:Math.max(6,3/Math.max(.25,aspect)),
+        yaw:point.id==='entry'?Math.PI/2:0,pitch:.77},480);
+  return;
+ }
+ choosePoint(point);
+ // Keep the marker under the finger until the second tap can be recognized.
+ animation.tapPoint=point;
+ animation.start=performance.now()+POINT_DOUBLE_TAP_MS;
+}
 const touch=WarehouseTouch.createInput(action=>{
- if(action.kind==='tap'){const point=points.find(p=>p.id===action.pointId);if(point)choosePoint(point);else if(basis)rayPick(action.x,action.y);return;}
+ if(action.kind==='tap'){const point=points.find(p=>p.id===action.pointId);if(point)tapPoint(point);else if(basis)rayPick(action.x,action.y);return;}
  stopFlight();
  if(action.kind==='orbit')orbitDrag(action.dx,action.dy);
  else if(action.kind==='mousePan'){pan(action.dx,action.dy);constrainTouchTarget();}
@@ -857,6 +871,7 @@ stage.addEventListener('pointerdown',e=>{
  e.preventDefault();
  if(e.pointerType==='mouse')canvas.focus({preventScroll:true});
  if(resultsExpanded&&hits.length>1){resultsExpanded=false;updateSearchChooser();invalidate();}
+ if(touch.active()&&animation?.tapPoint)delete animation.tapPoint;
  flushGesture();
  touch.down(e.pointerId,{...pointer(e),pointId:pin?.dataset.pointId||null});
  try{stage.setPointerCapture(e.pointerId);}catch{}

@@ -43,7 +43,7 @@ function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1){
  const context=vm.createContext(sandbox);
  for(const file of ['layout.js','shelf-models.js','touch-controls.js','material-textures.js','warehouse-lighting.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),context,{filename:file});
  const source=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
- const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,get state(){return {origin,selected,animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
+ const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,touch,get state(){return {origin,selected,animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
  assert.match(source,/\}\)\(\);\s*$/);
  vm.runInContext(source.replace(/\}\)\(\);\s*$/,hook+'})();'),context,{filename:'app.js'});
  const api=context.routeTest;
@@ -167,5 +167,28 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
   app.api.choosePoint(app.layout.points.find(p=>p.id==='S2'));
   app.api.select(app.layout.cells.find(c=>c.street==='S5'));
   assert.equal(app.api.state.origin.id,'S2');
+ }
+}
+
+{
+ const app=fixture();
+ function tap(point,type){
+  const pointer={x:100,y:100,button:0,type,pointId:point.id};
+  app.api.touch.down(1,pointer);
+  app.api.touch.up(1,pointer,app.now);
+ }
+ for(const point of app.layout.points){
+  const type=point.id==='entry'?'mouse':'touch';
+  tap(point,type);
+  const wide=app.api.state.animation.to.distance;
+  app.tick(app.now+140);
+  tap(point,type);
+  app.complete();
+  assert(app.api.cam.distance<wide);
+  assert.equal(app.api.cam.target[0],point.x);
+  assert.equal(app.api.cam.target[2],point.z);
+  tap(point,type);
+  app.complete();
+  near(app.api.cam.distance,wide,'single tap restores overview');
  }
 }
