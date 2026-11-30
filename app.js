@@ -231,6 +231,57 @@ function buildLandmarks(){
   }
  }
 }
+function buildEntrance(){
+ // Local coordinates face the west wall from inside. Positive left runs toward the photo zone.
+ const entry=points.find(point=>point.id==='entry');
+ const wallX=-16.4;
+ function part(left,y,inward,width,height,depth,color,surface=PLAIN){
+  box(wallX+inward,y,entry.z+left,depth,height,width,color,surface);
+ }
+ // Sectional overhead door, with recessed seams, hinge plates and roller tracks.
+ const doorWidth=2.5,sectionHeight=.52;
+ for(let row=0;row<6;row++){
+  const bottom=row*sectionHeight;
+  part(0,bottom+sectionHeight/2,0,doorWidth,sectionHeight-.012,.085,'dedbd0',STEEL);
+  for(const offset of [.16,.35])part(0,bottom+offset,.047,doorWidth-.04,.013,.014,'c8c6bc',STEEL);
+  if(row)for(const left of [-1.14,0,1.14]){
+   part(left,bottom,.056,.064,.102,.022,'949b9d',STEEL);
+   part(left,bottom,.076,.09,.026,.026,'697478',STEEL);
+  }
+ }
+ part(0,.036,.055,doorWidth,.072,.05,'41484a');
+ part(.86,.56,.078,.19,.046,.076,'41484a');
+ for(const side of [-1,1]){
+  part(side*1.30,1.60,.05,.10,3.2,.16,'78858b',STEEL);
+  part(side*1.30,3.16,.48,.08,.09,.92,'939fa3',STEEL);
+ }
+ part(0,3.18,0,2.70,.12,.15,'6f797d',STEEL);
+
+ // Walnut desktop, PC tower on the left and light printer on the right.
+ const deskLeft=2.52;
+ function desk(left,y,inward,width,height,depth,color,surface){
+  part(deskLeft+left,y,inward,width,height,depth,color,surface);
+ }
+ desk(0,.79,.57,1.94,.065,.84,'925c39',WOOD);
+ for(const left of [-.90,.90])desk(left,.382,.57,.052,.764,.75,'755035',WOOD);
+ desk(0,.55,.23,1.8,.28,.045,'735038',WOOD);
+ desk(.72,1.055,.49,.27,.46,.43,'272b31');
+ for(let i=0;i<5;i++)desk(.72,.90+i*.021,.708,.19,.008,.009,'58636a');
+ desk(.72,1.20,.709,.20,.035,.012,'11191e');
+ desk(.64,1.24,.711,.018,.015,.013,'85c762');
+ desk(.05,.84,.46,.29,.032,.18,'343c41');
+ desk(.05,.96,.43,.07,.24,.05,'32383c');
+ desk(.05,1.18,.43,.66,.39,.048,'21272a');
+ desk(.05,1.18,.457,.606,.337,.009,'354963');
+ desk(.05,1.32,.464,.60,.026,.008,'577c96');
+ desk(.06,.84,.77,.56,.032,.17,'20282e');
+ for(let row=0;row<4;row++)desk(.06,.86,.715+row*.035,.51,.009,.016,'58616a');
+ desk(-.33,.85,.77,.07,.044,.105,'333d42');
+ desk(-.64,.98,.50,.45,.31,.39,'d4d3c7');
+ desk(-.64,1.138,.49,.34,.014,.22,'677174');
+ desk(-.64,.94,.699,.35,.095,.014,'485056');
+ desk(-.64,.89,.77,.34,.018,.17,'cccec7');
+}
 function buildPackingTable(){
  const rack=sections.find(section=>section.id==='S1:left:1-3');
  const width=2*RACK_WIDTH-.12,depth=.82;
@@ -319,6 +370,7 @@ function build(){
  const targetAisle=selected&&!editing?streets.find(street=>street.id===selected.street):null;
  if(targetAisle)WarehouseShelves.drawBayApproach(meshQuad,selected,targetAisle.x);
  groundCount=vertices.length;
+ buildEntrance();
  buildPackingTable();
  const matches=new Set(hits),editSet=new Set(editIds);
  const highlight=c=>editing?editSet.has(c.id):c===selected;
