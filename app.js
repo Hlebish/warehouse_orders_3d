@@ -3,13 +3,73 @@ const {cells,racks,streets,searchDetails,cellArticles,cellTone,cellFocusPose,lin
 const $=id=>document.getElementById(id), canvas=$('gl'), labels=$('labels'), stage=$('stage');
 const gl=canvas.getContext('webgl',{antialias:true,alpha:false});
 const ctx=gl?null:canvas.getContext('2d');if(!gl&&!ctx){$('error').hidden=false;$('error').textContent='3D-рендерер недоступен в этом браузере.';return;}
-const vsrc='attribute vec3 p;attribute vec3 c;uniform vec3 eye,right,up,forward;uniform float aspect,zoom;varying vec3 color;void main(){vec3 v=p-eye;float d=dot(v,forward);gl_Position=vec4(dot(v,right)*zoom/aspect,dot(v,up)*zoom,1.00040008*d-.40008002,d);color=c;}';
-const fsrc='precision mediump float;varying vec3 color;void main(){gl_FragColor=vec4(color,1.0);}';
+const {TEXTURE_SIZE,SURFACE,makePixels}=WarehouseMaterials;
+const {PLAIN,CONCRETE,STEEL,WOOD,CARDBOARD}=SURFACE;
+const VERTEX_SIZE=9;
+const vsrc=`
+ attribute vec3 p,c,surface;
+ uniform vec3 eye,right,up,forward;
+ uniform float aspect,zoom;
+ varying mediump vec3 color,material;
+ void main(){
+  vec3 v=p-eye;
+  float d=dot(v,forward);
+  gl_Position=vec4(dot(v,right)*zoom/aspect,dot(v,up)*zoom,1.00040008*d-.40008002,d);
+  color=c;
+  material=surface;
+ }`;
+const fsrc=`
+ precision mediump float;
+ uniform sampler2D surfaces;
+ varying vec3 color,material;
+ void main(){
+  float kind=material.z;
+  float shade=1.0;
+  if(kind>0.5){
+   vec4 detail=texture2D(surfaces,material.xy);
+   if(kind<1.5) shade+=(detail.r-0.502)*0.95;
+   else if(kind<2.5) shade+=(detail.g-0.502)*0.65;
+   else if(kind<3.5) shade+=(detail.b-0.502)*0.88;
+   else shade+=(detail.a-0.502)*0.72;
+  }
+  gl_FragColor=vec4(color*shade,1.0);
+ }`;
 function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
-let program,P,C,uniforms,buffer,contextLost=false;
-function initGL(){if(gl){program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vsrc));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fsrc));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
-P=gl.getAttribLocation(program,'p');C=gl.getAttribLocation(program,'c');uniforms=Object.fromEntries(['eye','right','up','forward','aspect','zoom'].map(n=>[n,gl.getUniformLocation(program,n)]));
-buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(P);gl.enableVertexAttribArray(C);gl.vertexAttribPointer(P,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(C,3,gl.FLOAT,false,24,12);gl.enable(gl.DEPTH_TEST);gl.clearColor(.105,.15,.20,1);}}
+let uniforms,buffer,contextLost=false;
+function initGL(){
+ if(!gl)return;
+ const program=gl.createProgram();
+ gl.attachShader(program,shader(gl.VERTEX_SHADER,vsrc));
+ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fsrc));
+ gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
+ gl.useProgram(program);
+ uniforms=Object.fromEntries(['eye','right','up','forward','aspect','zoom'].map(name=>[name,gl.getUniformLocation(program,name)]));
+ buffer=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ for(const [index,name] of ['p','c','surface'].entries()){
+  const attribute=gl.getAttribLocation(program,name);
+  gl.enableVertexAttribArray(attribute);
+  gl.vertexAttribPointer(attribute,3,gl.FLOAT,false,VERTEX_SIZE*4,index*12);
+ }
+ // Each repeating material occupies one channel, so all surfaces share one texture and draw call.
+ gl.activeTexture(gl.TEXTURE0);
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TEXTURE_SIZE,TEXTURE_SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,makePixels());
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ const anisotropic=gl.getExtension('EXT_texture_filter_anisotropic');
+ if(anisotropic){
+  const max=gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+  gl.texParameterf(gl.TEXTURE_2D,anisotropic.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,max));
+ }
+ gl.uniform1i(gl.getUniformLocation(program,'surfaces'),0);
+ gl.enable(gl.DEPTH_TEST);
+ gl.clearColor(.105,.15,.20,1);
+}
 try{initGL();}catch(e){$('error').hidden=false;$('error').textContent='Не удалось запустить 3D-графику. Обновите страницу или откройте карту в Chrome.';console.error(e);return;}
 let selected=null, hits=[], vertices=[], count=0, dirty=true, animation=null, flight=[], routePath=[], origin=points.find(p=>p.id===streets[0].id),walking=false,walkView=false, groundCount=0;
 const shelfEditor=WarehouseShelves.createShelfEditor(cells);
@@ -64,31 +124,66 @@ function cameraAxes(yaw,pitch){
 }
 function camera(){const {target,yaw,pitch,distance,fov}=cam;const axes=cameraAxes(yaw,pitch);const eye=sub(target,mul(axes.forward,distance));return {eye,...axes,aspect:canvas.width/canvas.height,zoom:1/Math.tan(fov*Math.PI/360)};}
 const rgb=h=>[parseInt(h.slice(0,2),16)/255,parseInt(h.slice(2,4),16)/255,parseInt(h.slice(4,6),16)/255];
-function box(x,y,z,w,h,d,hex){const a=w/2,b=h/2,e=d/2;const v=[[-a,-b,-e],[a,-b,-e],[a,b,-e],[-a,b,-e],[-a,-b,e],[a,-b,e],[a,b,e],[-a,b,e]].map(p=>add(p,[x,y,z]));const color=rgb(hex);for(const [ids,shade] of [[[0,1,2,3],.7],[[4,5,6,7],.93],[[0,4,7,3],.76],[[1,5,6,2],.84],[[3,2,6,7],1.15],[[0,1,5,4],.55]]){let c=color.map(n=>Math.min(n*shade,1));for(const i of [0,1,2,0,2,3])vertices.push(...v[ids[i]],...c);}}
-function meshQuad(points,hex,shade=1){const color=rgb(hex).map(n=>Math.min(n*shade,1));for(const i of [0,1,2,0,2,3])vertices.push(...points[i],...color);}
-function rackBrace(x1,y1,x2,y2,z){const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy),nx=-dy/len*.018,ny=dx/len*.018,t=.022;const p=[[x1+nx,y1+ny,z-t],[x2+nx,y2+ny,z-t],[x2-nx,y2-ny,z-t],[x1-nx,y1-ny,z-t]],q=p.map(v=>[v[0],v[1],v[2]+2*t]);meshQuad(p,'83949f',.85);meshQuad(q,'a9b6bf',1);for(let i=0;i<4;i++)meshQuad([p[i],p[(i+1)%4],q[(i+1)%4],q[i]],'82919b',.9);}
+const SURFACE_SCALE={
+ [PLAIN]:[0,0],
+ [CONCRETE]:[.24,.24],
+ [STEEL]:[.8,.8],
+ [WOOD]:[.48,1.55],
+ [CARDBOARD]:[.9,.9]
+};
+const QUAD_INDICES=[0,1,2,0,2,3];
+const BOX_FACES=[
+ [[0,1,2,3],.7,0,1],[[4,5,6,7],.93,0,1],
+ [[0,4,7,3],.76,2,1],[[1,5,6,2],.84,2,1],
+ [[3,2,6,7],1.15,0,2],[[0,1,5,4],.55,0,2]
+];
+function emitQuad(points,color,surface,uAxis,vAxis){
+ const [uScale,vScale]=SURFACE_SCALE[surface];
+ for(const i of QUAD_INDICES){
+  const point=points[i];
+  vertices.push(...point,...color,point[uAxis]*uScale,point[vAxis]*vScale,surface);
+ }
+}
+function box(x,y,z,w,h,d,hex,surface=PLAIN){
+ const a=w/2,b=h/2,e=d/2;
+ const v=[[-a,-b,-e],[a,-b,-e],[a,b,-e],[-a,b,-e],[-a,-b,e],[a,-b,e],[a,b,e],[-a,b,e]].map(p=>add(p,[x,y,z]));
+ const color=rgb(hex),lengths=[w,h,d];
+ for(const [ids,shade,u,vAxis] of BOX_FACES){
+  // Align wood grain and steel streaks with the length of the face.
+  const flip=(surface===WOOD||surface===STEEL)&&lengths[vAxis]>lengths[u];
+  emitQuad(ids.map(i=>v[i]),color.map(n=>Math.min(n*shade,1)),surface,flip?vAxis:u,flip?u:vAxis);
+ }
+}
+function meshQuad(points,hex,shade=1,surface=PLAIN){
+ const color=rgb(hex).map(n=>Math.min(n*shade,1));
+ if(surface===PLAIN){emitQuad(points,color,surface,0,1);return;}
+ const [nx,ny,nz]=cross(sub(points[1],points[0]),sub(points[2],points[0])).map(Math.abs);
+ const [u,v]=ny>=nx&&ny>=nz?[0,2]:nx>=nz?[2,1]:[0,1];
+ emitQuad(points,color,surface,u,v);
+}
+function rackBrace(x1,y1,x2,y2,z){const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy),nx=-dy/len*.018,ny=dx/len*.018,t=.022;const p=[[x1+nx,y1+ny,z-t],[x2+nx,y2+ny,z-t],[x2-nx,y2-ny,z-t],[x1-nx,y1-ny,z-t]],q=p.map(v=>[v[0],v[1],v[2]+2*t]);meshQuad(p,'83949f',.85,STEEL);meshQuad(q,'a9b6bf',1,STEEL);for(let i=0;i<4;i++)meshQuad([p[i],p[(i+1)%4],q[(i+1)%4],q[i]],'82919b',.9,STEEL);}
 // Orientation landmarks only: approximate geometry, no extra stock cells.
 function buildLandmarks(){
  // Open north end: show adjoining warehouse floor continuing beyond our racks.
- box(0,-.18,-16.6,33,.32,8,'465664');
+ box(0,-.18,-16.6,33,.32,8,'505960',CONCRETE);
  // Side walls continue in the same direction, without a closing end wall.
- for(const x of [-16.4,16.4])box(x,.22,-16.6,.23,.5,8,'8995a0');
+ for(const x of [-16.4,16.4])box(x,.22,-16.6,.23,.5,8,'8995a0',CONCRETE);
  // Subtle boundary stripe and longitudinal guide lines on the adjoining floor.
  box(0,.003,-12.6,32.7,.018,.13,'9eacb6');
  for(const {x} of streets)box(x,.006,-16.6,.07,.02,8,'788994');
  // Staircase at the south end of S5. It sits outside the addressable floor.
  const x=12.4,z=11.4,steps=7,rise=.20,run=.32,width=1.65;
- box(x,-.18,z+1.12,2.25,.32,2.5,'536172');
+ box(x,-.18,z+1.12,2.25,.32,2.5,'59626a',CONCRETE);
  for(let i=0;i<steps;i++){
   const height=(i+1)*rise;
-  box(x,height/2,z+(i+.5)*run,width,height,run,'a1adb8');
+  box(x,height/2,z+(i+.5)*run,width,height,run,'a1adb8',CONCRETE);
   box(x,height+.006,z+(i+1)*run-.04,width,.012,.055,'d3dce2');
  }
  for(const side of [-1,1]){
   const xx=x+side*(width/2+.065);
   for(let i=0;i<steps;i+=2){
    const height=(i+1)*rise;
-   box(xx,height+.43,z+(i+.5)*run,.065,.86,.065,'8995a0');
+   box(xx,height+.43,z+(i+.5)*run,.065,.86,.065,'8995a0',STEEL);
   }
  }
 }
@@ -96,21 +191,21 @@ function buildPackingTable(){
  const rack=sections.find(section=>section.id==='S1:left:1-3');
  const width=2*RACK_WIDTH-.12,depth=.82;
  const x=rack.x+RACK_WIDTH/2,z=rack.z-rack.d/2-depth/2;
- box(x,.91,z,width,.08,depth,'c79660');
+ box(x,.91,z,width,.08,depth,'c79660',WOOD);
  for(const dx of [-1,1])for(const dz of [-1,1]){
-  box(x+dx*(width/2-.08),.44,z+dz*(depth/2-.08),.07,.88,.07,'74818c');
+  box(x+dx*(width/2-.08),.44,z+dz*(depth/2-.08),.07,.88,.07,'74818c',STEEL);
  }
- box(x,.24,z,width-.12,.05,depth-.12,'73818b');
- box(x-.65,1.09,z,.46,.28,.32,'b88957');
+ box(x,.24,z,width-.12,.05,depth-.12,'73818b',STEEL);
+ box(x-.65,1.09,z,.46,.28,.32,'b88957',CARDBOARD);
  box(x-.65,1.232,z,.055,.004,.32,'e6c893');
- for(let i=0;i<4;i++)box(x+.68,.957+i*.014,z,.56,.014,.36,i%2?'ad865a':'c49b69');
+ for(let i=0;i<4;i++)box(x+.68,.957+i*.014,z,.56,.014,.36,i%2?'ad865a':'c49b69',CARDBOARD);
 }
-function build(){vertices=[];box(0,-.18,-.6,33,.32,24,'536172');
+function build(){vertices=[];box(0,-.18,-.6,33,.32,24,'59626a',CONCRETE);
  buildLandmarks();
  // low perimeter walls, leaving an opening at the ramp and adjoining warehouse
- box(16.4,.22,-.6,.23,.5,24,'8995a0');box(-16.4,.22,-7.3,.23,.5,10,'8995a0');box(-16.4,.22,7.8,.23,.5,7.2,'8995a0');
+ box(16.4,.22,-.6,.23,.5,24,'8995a0',CONCRETE);box(-16.4,.22,-7.3,.23,.5,10,'8995a0',CONCRETE);box(-16.4,.22,7.8,.23,.5,7.2,'8995a0',CONCRETE);
  // central cross aisle, access ramp and photo zone
- box(0,.003,2.95,32,.018,3.66,'71808b');box(-15.3,.04,3.0,2,.07,2.5,'72916c');box(-14.2,.025,8.7,2.6,.04,3.7,'6c8198');
+ box(0,.003,2.95,32,.018,3.66,'6b7479',CONCRETE);box(-15.3,.04,3.0,2,.07,2.5,'72916c',CONCRETE);box(-14.2,.025,8.7,2.6,.04,3.7,'6c8198',CONCRETE);
  for(const {x} of streets){box(x,.006,-.7,.07,.02,22,'a0a9a8');}
  for(let i=1;i<routePath.length;i++){const p=routePath[i-1],q=routePath[i];box((p.x+q.x)/2,.051,(p.z+q.z)/2,Math.abs(p.x-q.x)+.32,.025,Math.abs(p.z-q.z)+.32,'25485d');box((p.x+q.x)/2,.075,(p.z+q.z)/2,Math.abs(p.x-q.x)+.18,.035,Math.abs(p.z-q.z)+.18,'62ccff');}
  if(routePath.length){const first=routePath[0],last=routePath.at(-1);box(first.x,.10,first.z,.52,.06,.52,'a9e878');box(last.x,.10,last.z,.58,.06,.58,'f5ca63');}
@@ -126,7 +221,7 @@ function build(){vertices=[];box(0,-.18,-.6,33,.32,24,'536172');
   const bays=s.members.filter(c=>c.letter===s.members[0].letter);
   const lowerByBay=new Map(bays.map(c=>[c.n,s.members.filter(v=>v.n===c.n).sort((a,b)=>a.y-b.y)]));
   for(const xx of [s.x-RACK_WIDTH/2+.0425,s.x+RACK_WIDTH/2-.0425]){
-   for(const zz of [s.z-d/2,s.z+d/2])box(xx,2.3,zz,.085,4.6,.085,'9eabb4');
+   for(const zz of [s.z-d/2,s.z+d/2])box(xx,2.3,zz,.085,4.6,.085,'9eabb4',STEEL);
   }
   for(const zz of [s.z-d/2,s.z+d/2])for(let i=0;i<5;i++){const a=s.x-RACK_WIDTH/2+.05,b=s.x+RACK_WIDTH/2-.05; rackBrace(i%2?a:b,.19+i*.88,i%2?b:a,.91+i*.88,zz);}
   for(const q of bays){
@@ -137,18 +232,22 @@ function build(){vertices=[];box(0,-.18,-.6,33,.32,24,'536172');
     if(i===0&&upper&&shelfIndex.get(upper.id)?.model==='wingRepair')continue;
     const group=lower&&shelfIndex.get(lower.id);
     if(group&&upper&&group.ids.includes(upper.id))continue;
-    for(const xx of [s.x-RACK_WIDTH/2+.0425,s.x+RACK_WIDTH/2-.0425])box(xx,.12+i*.88,q.z,.08,.085,1.64,'b5262d');
-    box(s.x,.12+i*.88,q.z,RACK_WIDTH,.07,1.64,'8f734f');
+    for(const xx of [s.x-RACK_WIDTH/2+.0425,s.x+RACK_WIDTH/2-.0425])box(xx,.12+i*.88,q.z,.08,.085,1.64,'b5262d',STEEL);
+    box(s.x,.12+i*.88,q.z,RACK_WIDTH,.07,1.64,'8f734f',WOOD);
    }
   }
   for(const c of s.members){
    const entry=shelfIndex.get(c.id);
-   if(!entry){box(c.x,c.y,c.z,c.w,c.h,c.d,tone(c));continue;}
+   if(!entry){
+    const color=tone(c);
+    box(c.x,c.y,c.z,c.w,c.h,c.d,color,color==='53677a'?STEEL:PLAIN);
+    continue;
+   }
    if(entry.ids[0]!==c.id)continue;
    const b=shelfEditor.bounds(entry),aisle=streets.find(v=>v.id===c.street),side=Math.sign(aisle.x-c.x);
    // Body panels follow occupancy; piston models are permanent landmarks.
    const occupied=inventoryReady&&b.cells.some(v=>v.items.length>0);
-   WarehouseShelves.drawShelf(box,meshQuad,b,entry.model,side,'53677a',editing||occupied);
+   WarehouseShelves.drawShelf(box,meshQuad,b,entry.model,side,'53677a',editing||occupied,SURFACE);
    // Individual address markers, never a green group-wide indicator.
    for(const member of b.cells){
     const color=tone(member);
@@ -160,7 +259,7 @@ function build(){vertices=[];box(0,-.18,-.6,33,.32,24,'536172');
   }
  }
  if(targetAisle)WarehouseShelves.drawBayFrame(box,selected,targetAisle.x,RACK_WIDTH);
- count=vertices.length/6;
+ count=vertices.length/VERTEX_SIZE;
  if(gl){if(!contextLost){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);}vertices=[];}
  invalidate();
 }
@@ -207,8 +306,8 @@ function place(el,p){const xy=project(p);el.hidden=!xy||xy[0]<0||xy[1]<0||xy[0]>
 function drawCanvas(w,h){
  ctx.fillStyle='#1b2633';ctx.fillRect(0,0,w,h);
  const faces=[],geometry=vertices,near=.22;
- for(let i=0;i<geometry.length;i+=36){
-  const poly=[0,6,12,30].map(j=>{const v=sub(geometry.slice(i+j,i+j+3),basis.eye);return [dot(v,basis.right),dot(v,basis.up),dot(v,basis.forward)];});
+ for(let i=0;i<geometry.length;i+=QUAD_INDICES.length*VERTEX_SIZE){
+  const poly=[0,1,2,5].map(vertex=>{const j=i+vertex*VERTEX_SIZE;const v=sub(geometry.slice(j,j+3),basis.eye);return [dot(v,basis.right),dot(v,basis.up),dot(v,basis.forward)];});
   const clipped=[];
   for(let k=0;k<poly.length;k++){const p=poly[k],q=poly[(k+1)%poly.length],inside=p[2]>=near,next=q[2]>=near;if(inside)clipped.push(p);if(inside!==next){const t=(near-p[2])/(q[2]-p[2]);clipped.push(p.map((v,j)=>v+(q[j]-v)*t));}}
   if(clipped.length<3)continue;

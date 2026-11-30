@@ -53,27 +53,27 @@ function createShelfEditor(cells){
  return {validate,index,group,pick,extend,apply,bounds,neighbor,canUse};
 }
 // Reference: tightly packed shaped cardboard envelopes, wooden pallets and teal piston cartons.
-function pallet(box,b){
+function pallet(box,b,wood){
  const base=b.base+.005,w=b.w-.09,d=b.d-.06;
  // Solid wooden stringers and spaced deck boards.
- for(const z of [-.43,0,.43])box(b.x,base+.035,b.z+z*d,w,.07,.10,'957247');
- for(let i=0;i<5;i++)box(b.x+(i-2)*w/5,base+.087,b.z,w/5-.025,.034,d,'b18d59');
+ for(const z of [-.43,0,.43])box(b.x,base+.035,b.z+z*d,w,.07,.10,'957247',wood);
+ for(let i=0;i<5;i++)box(b.x+(i-2)*w/5,base+.087,b.z,w/5-.025,.034,d,'b18d59',wood);
  return base+.104;
 }
 // Extrude a piecewise-profiled envelope along the stacking axis; the top
 // leans slightly sideways. The shaped silhouette is preserved on both faces.
-function envelope(quad,rows,z,base,lean,thickness,color,accent){
+function envelope(quad,rows,z,base,lean,thickness,color,accent,cardboard){
  const front=p=>[p[0],p[1],z+lean*(p[1]-base)+thickness/2];
  const back=p=>[p[0],p[1],z+lean*(p[1]-base)-thickness/2];
  for(let i=1;i<rows.length;i++){
   const a=rows[i-1][0],b=rows[i-1][1],c=rows[i][1],d=rows[i][0];
   const tint=i===1||i===rows.length-1?accent:color;
-  quad([front(a),front(b),front(c),front(d)],tint,1.03);
-  quad([back(a),back(d),back(c),back(b)],tint,.89);
-  quad([front(b),back(b),back(c),front(c)],color,1.17);
-  quad([front(a),front(d),back(d),back(a)],color,.76);
-  if(i===1)quad([front(a),back(a),back(b),front(b)],accent,.96);
-  if(i===rows.length-1)quad([front(d),front(c),back(c),back(d)],accent,.92);
+  quad([front(a),front(b),front(c),front(d)],tint,1.03,cardboard);
+  quad([back(a),back(d),back(c),back(b)],tint,.89,cardboard);
+  quad([front(b),back(b),back(c),front(c)],color,1.17,cardboard);
+  quad([front(a),front(d),back(d),back(a)],color,.76,cardboard);
+  if(i===1)quad([front(a),back(a),back(b),front(b)],accent,.96,cardboard);
+  if(i===rows.length-1)quad([front(d),front(c),back(c),back(d)],accent,.92,cardboard);
  }
 }
 // Three distinct silhouettes per category, inspired by the warehouse photos.
@@ -121,10 +121,10 @@ function packingPlan(b,model){
  }
  return out;
 }
-function wingPack(quad,b,base,side,p){
+function wingPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
  const rows=WING_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+low*h],[b.x+side*u*w,base+high*h]]);
- envelope(quad,rows,z,base,lean,depth,color,accent);
+ envelope(quad,rows,z,base,lean,depth,color,accent,cardboard);
  const x=rows.at(-1)[0][0]+side*.001;
  const sticker=(y,height,width,tint)=>{
   const mid=z+lean*(y-base);
@@ -133,10 +133,10 @@ function wingPack(quad,b,base,side,p){
  sticker(base+h*.57,.075,.074,'eee9d7');
  sticker(base+h*.32,.055,.065,p.sticker);
 }
-function hoodPack(quad,b,base,side,p){
+function hoodPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
  const rows=HOOD_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+low*h],[b.x+side*u*w,base+high*h]]);
- envelope(quad,rows,z,base,lean,depth,color,accent);
+ envelope(quad,rows,z,base,lean,depth,color,accent,cardboard);
  const face=(u,y)=>[b.x+side*u*w,base+y*h,z+lean*y*h+depth/2+.001];
  // Distinct cardboard seam and printing patterns on the three packages.
  const stripe=variant===1?-.25:variant===2?.21:-.01;
@@ -148,7 +148,7 @@ function hoodPack(quad,b,base,side,p){
  const x=b.x+side*(w/2+.001),y=base+h*.48,mid=z+lean*(y-base);
  quad([[x,y-.065,mid-.045],[x,y+.065,mid-.045],[x,y+.065,mid+.045],[x,y-.065,mid+.045]],'eee6d4',1);
 }
-function pistonStock(box,b,base,side){
+function pistonStock(box,b,base,side,cardboard){
  const cols=5,rows=3,w=(b.w-.13)/rows,d=(b.d-.13)/cols,h=.095;
  const heights=[[3,5,4,2,5],[4,6,3,5,4],[5,3,6,4,2]];
  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
@@ -156,7 +156,7 @@ function pistonStock(box,b,base,side){
   for(let level=0;level<heights[r][c];level++){
    const y=base+(level+.5)*h;
    const color=['126d83','197f92','1d7183','268b9a'][(r+c+level)%4];
-   box(x,y,z,w-.018,h-.008,d-.014,color);
+   box(x,y,z,w-.018,h-.008,d-.014,color,cardboard);
    // Pale product stickers on the aisle side; white diagonal branding
    // is suggested by two small printed strips on the exposed top carton.
    if(r===rows-1)box(x+side*(w/2-.007),y+.004,z,.009,h*.63,d*.72,'c6d8d6');
@@ -205,13 +205,13 @@ function bumperStock(quad,b,base,side){
   quad([surface(.07,-.34),surface(.21,-.34),surface(.21,-.12),surface(.07,-.12)],'696f73',1);
  }
 }
-function headlightCartons(box,b,base,side,rows){
+function headlightCartons(box,b,base,side,rows,cardboard){
  const length=(b.d-.18)/2,width=b.w*.26,height=.29;
  for(let row=0;row<rows;row++){
   const x=b.x+side*(.5*(rows-1)-row)*(width+.07);
   for(let i=0;i<2;i++){
    const z=b.z+(i-.5)*(length+.035);
-   box(x,base+height/2,z,width,height,length,i===row?'b58558':'aa794e');
+   box(x,base+height/2,z,width,height,length,i===row?'b58558':'aa794e',cardboard);
    // Packing tape follows the long lid seam. The stock label faces the aisle.
    box(x,base+height+.002,z,.035,.004,length,'d4b17b');
    box(x+side*(width/2+.002),base+height*.6,z+length*.22,.004,.064,.11,'e9dfc9');
@@ -244,18 +244,18 @@ function wingRepairStack(quad,b,base,side){
   }
  }
 }
-function drawShelf(box,quad,b,model,side,accent,showStock=true){
+function drawShelf(box,quad,b,model,side,accent,showStock=true,{WOOD,CARDBOARD}={}){
  box(b.x+side*.57,b.base+.055,b.z,.065,.10,b.d-.06,accent);
  if(model==='shelf')return;
- const base=pallet(box,model==='wingRepair'?{...b,base:0}:b);
+ const base=pallet(box,model==='wingRepair'?{...b,base:0}:b,WOOD);
  // Pistons are stored outside the address inventory: always show their assigned model.
- if(model==='piston'){pistonStock(box,b,base,side);return;}
+ if(model==='piston'){pistonStock(box,b,base,side,CARDBOARD);return;}
  if(!showStock)return;
  if(model==='wingRepair'){wingRepairStack(quad,b,base,side);return;}
- if(model==='headlight'||model==='headlightDouble'){headlightCartons(box,b,base,side,model==='headlight'?1:2);return;}
+ if(model==='headlight'||model==='headlightDouble'){headlightCartons(box,b,base,side,model==='headlight'?1:2,CARDBOARD);return;}
  if(model==='bumper'){bumperStock(quad,b,base,side);return;}
  for(const pack of packingPlan(b,model)){
-  if(model==='wing')wingPack(quad,b,base,side,pack);else hoodPack(quad,b,base,side,pack);
+  if(model==='wing')wingPack(quad,b,base,side,pack,CARDBOARD);else hoodPack(quad,b,base,side,pack,CARDBOARD);
  }
 }
 // Two painted chevrons lead from the aisle centre toward the selected bay.
