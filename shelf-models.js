@@ -103,7 +103,7 @@ function envelope(quad,rows,z,base,lean,thickness,color,accent,cardboard){
   const tint=i===1||i===rows.length-1?accent:color;
   quad([front(a),front(b),front(c),front(d)],tint,1.03,cardboard);
   quad([back(a),back(d),back(c),back(b)],tint,.89,cardboard);
-  quad([front(b),back(b),back(c),front(c)],color,1.17,cardboard);
+  quad([front(b),back(b),back(c),front(c)],'a54639',1.12,cardboard);
   quad([front(a),front(d),back(d),back(a)],color,.76,cardboard);
   if(i===1)quad([front(a),back(a),back(b),front(b)],accent,.96,cardboard);
   if(i===rows.length-1)quad([front(d),front(c),back(c),back(d)],accent,.92,cardboard);
@@ -111,10 +111,12 @@ function envelope(quad,rows,z,base,lean,thickness,color,accent,cardboard){
 }
 // Three distinct silhouettes per category, inspired by the warehouse photos.
 // Profile columns: normalized horizontal position, lower edge, upper edge.
+// The lower hem rises over the wheel opening. A short bumper nose and
+// a tall, narrow mounting end give each wrapped fender its side profile.
 const WING_PROFILES=[
- [[-.5,.08,.39],[-.38,.018,.49],[-.24,0,.28],[-.10,0,.20],[.07,0,.21],[.22,.008,.32],[.35,.17,.79],[.46,.43,1],[.5,.56,.84]],
- [[-.5,.12,.72],[-.38,.025,.87],[-.23,0,.52],[-.08,0,.38],[.10,0,.36],[.27,.015,.60],[.40,.26,1],[.50,.53,.91]],
- [[-.5,.13,.53],[-.41,.04,.65],[-.26,0,.42],[-.09,0,.25],[.10,0,.30],[.25,.025,.59],[.38,.19,.88],[.47,.40,1],[.50,.52,.86]]
+ [[-.5,.12,.35],[-.39,0,.51],[-.31,.29,.58],[-.19,.48,.65],[-.03,.54,.70],[.13,.48,.76],[.26,.27,.82],[.34,0,.89],[.42,.06,1],[.50,.53,.94]],
+ [[-.5,.16,.33],[-.37,.02,.47],[-.30,.25,.52],[-.18,.40,.59],[-.02,.46,.64],[.12,.42,.70],[.23,.24,.78],[.32,0,.88],[.44,.04,1],[.50,.58,.93]],
+ [[-.5,.08,.38],[-.41,0,.48],[-.32,.27,.56],[-.21,.45,.63],[-.06,.52,.67],[.09,.49,.72],[.23,.33,.79],[.34,.02,.86],[.43,0,1],[.50,.52,.91]]
 ];
 const HOOD_PROFILES=[
  [[-.50,.11,.84],[-.40,.02,.98],[-.28,0,1],[-.16,0,.88],[.02,0,.81],[.16,.003,.85],[.31,.008,.99],[.42,.035,.94],[.50,.15,.82]],
@@ -143,7 +145,7 @@ function packingPlan(b,model){
  let seed=shelfSeed(b,model);
  const random=()=>{seed=(seed+0x6D2B79F5)>>>0;let n=seed;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
  const wing=model==='wing',styles=wing?WING_STYLE:HOOD_STYLE;
- const count=wing?20:10;
+ const count=wing?6:10;
  const lean=(wing?.065:.045)+random()*(wing?.045:.030);
  const pitch=(b.d-.26)/count,origin=b.z-lean*(wing?.62:1.49)/2;
  let order=[],out=[];
@@ -158,17 +160,6 @@ function wingPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
  const rows=WING_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+low*h],[b.x+side*u*w,base+high*h]]);
  envelope(quad,rows,z,base,lean,depth,color,accent,cardboard);
- // A printed binding follows the bent carton, including its upswept nose.
- for(const sign of [-1,1]){
-  function printed(row,drop){
-   const [x,top]=row[1],y=top-drop;
-   return [x,y,z+lean*(y-base)+sign*(depth/2+.0008)];
-  }
-  for(let i=1;i<rows.length;i++){
-   const l=rows[i-1],r=rows[i];
-   quad([printed(l,.006),printed(r,.006),printed(r,.038),printed(l,.038)],'a54639',1);
-  }
- }
  // The narrow return facing the aisle carries a contrasting paper label.
  const [endLow,endHigh]=rows.at(-1);
  const edge=(v,t)=>{
@@ -187,7 +178,9 @@ function hoodPack(quad,b,base,side,p,cardboard){
  const profile=HOOD_PROFILES[variant];
  function vertex(u,v,layer){
   const taper=1-.34*Math.max(0,(Math.abs(u)-.28)/.22);
-  return [b.x+side*u*w,base+h*v,z+lean*h*v+layer*depth*taper/2];
+  // Stored on its side: the windshield edge (v=1) faces the aisle.
+  const height=h*(.5-u);
+  return [b.x+side*(v-.5)*w,base+height,z+lean*height+layer*depth*taper/2];
  }
  for(let i=1;i<profile.length;i++){
   const [u,bottom,top]=profile[i-1],[v,low,high]=profile[i];
@@ -218,12 +211,19 @@ function hoodPack(quad,b,base,side,p,cardboard){
  }
  // Lapped flap, fold lines, stock sticker and barcode on the aisle-facing edge.
  function spine(y,t){
-  const v=vertex(.5,y,t);
+  const u=.5-y;
+  const i=profile.findIndex(column=>column[0]>=u);
+  const [right,,rightTop]=profile[i], [left,,leftTop]=profile[i-1];
+  const high=leftTop+(rightTop-leftTop)*(u-left)/(right-left);
+  const v=vertex(u,high,t);
   v[0]+=side*.002;
   return v;
  }
  function mark(low,high,l,r,tint){
-  quad([spine(low,l),spine(low,r),spine(high,r),spine(high,l)],tint,1);
+  const cuts=[low,...profile.map(([u])=>.5-u).reverse().filter(y=>low<y&&y<high),high];
+  for(let i=1;i<cuts.length;i++){
+   quad([spine(cuts[i-1],l),spine(cuts[i-1],r),spine(cuts[i],r),spine(cuts[i],l)],tint,1);
+  }
  }
  mark(.24,.69,-.95,-.76,'816746');
  for(const y of [.34,.68])mark(y,y+.006,-.72,.98,'977a53');
