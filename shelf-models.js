@@ -145,7 +145,7 @@ function packingPlan(b,model){
  let seed=shelfSeed(b,model);
  const random=()=>{seed=(seed+0x6D2B79F5)>>>0;let n=seed;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
  const wing=model==='wing',styles=wing?WING_STYLE:HOOD_STYLE;
- const count=wing?6:10;
+ const count=10;
  const lean=(wing?.065:.045)+random()*(wing?.045:.030);
  const pitch=(b.d-.26)/count,origin=b.z-lean*(wing?.62:1.49)/2;
  let order=[],out=[];
