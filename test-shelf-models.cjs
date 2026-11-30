@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const {cells}=require('./layout.js');
-const {createShelfEditor,drawShelf}=require('./shelf-models.js');
+const {createShelfEditor,drawShelf,drawEuroPallet,drawShelfPallets,PALLET_HEIGHT}=require('./shelf-models.js');
+const {SURFACE}=require('./material-textures.js');
 const e=createShelfEditor(cells);
 assert.equal(e.neighbor('S3-H-7',1),'S3-J-7');
 assert.equal(e.neighbor('S1-E-1',1),null);
@@ -49,14 +50,15 @@ console.log('Reference shelf models and editor passed');
 for(const model of ['wing','hood','piston']){
  const b=e.bounds(e.apply([],model==='hood'?['S3-A-1','S3-B-1']:['S3-A-1'],model)[0]);
  let boxes=[],quads=0;
- drawShelf((...v)=>boxes.push(v),()=>quads++,b,model,1,'53677a',false);
+ drawShelf((...v)=>boxes.push(v),()=>quads++,b,model,1,'53677a',false,SURFACE);
  assert.equal(quads,0);
  const stock=boxes.filter(v=>['126d83','197f92','1d7183','268b9a'].includes(v[6]));
  if(model==='piston'){
   assert(stock.length>50);
-  const full=[];drawShelf((...v)=>full.push(v),()=>{},b,model,1,'53677a',true);
+  const full=[];drawShelf((...v)=>full.push(v),()=>{},b,model,1,'53677a',true,SURFACE);
   assert.deepEqual(boxes,full);
- }else{assert.equal(boxes.length,9);assert.equal(stock.length,0);}
+ }else{assert.equal(boxes.filter(v=>v[7]!==SURFACE.WOOD).length,1);assert.equal(stock.length,0);}
+ assert(boxes.some(v=>v[7]===SURFACE.WOOD),'empty or occupied shelf retains its wooden pallet');
  assert(!boxes.some(v=>v[6]==='6bb58b'));
 }
 
@@ -131,9 +133,10 @@ for(let n=1;n<=10;n++){
   assert.deepEqual(e.validate(JSON.parse(JSON.stringify(entry))),entry);
   const b=e.bounds(entry[0]);
   for(const side of [-1,1]){
-   const snapshot=flag=>{const boxes=[],quads=[];drawShelf((...v)=>boxes.push(v),(...v)=>quads.push(v),b,'bumper',side,'53677a',flag);return {boxes,quads};};
+   const snapshot=flag=>{const boxes=[],quads=[];drawShelf((...v)=>boxes.push(v),(...v)=>quads.push(v),b,'bumper',side,'53677a',flag,SURFACE);return {boxes,quads};};
    const empty=snapshot(false),full=snapshot(true);
-   assert.equal(empty.boxes.length,9);assert.equal(empty.quads.length,0);
+   assert.equal(empty.boxes.filter(v=>v[7]!==SURFACE.WOOD).length,1);
+   assert(empty.boxes.some(v=>v[7]===SURFACE.WOOD));assert.equal(empty.quads.length,0);
    assert.equal(full.quads.length,4*(8*8+6+4));assert.deepEqual(full,snapshot(true));
    const groups=Array.from({length:4},(_,i)=>full.quads.slice(i*74,(i+1)*74).flatMap(q=>q[0]));
    for(let i=0;i<groups.length;i++){
@@ -203,7 +206,81 @@ for(const id of ['S3-A-1','S4-F-1']){
   drawShelf(()=>{},points=>faces.push(points),b,entry.model,side,'53677a',occupied);
   assert.equal(faces.length,occupied?5*12*3:0);
   for(const face of faces)for(const [x,y,z] of face){
-   assert(Math.abs(x-b.x)<b.w/2 && Math.abs(z-b.z)<b.d/2 && y>.10 && y<.24);
+   assert(Math.abs(x-b.x)<b.w/2 && Math.abs(z-b.z)<b.d/2 && y>=PALLET_HEIGHT && y<PALLET_HEIGHT+.13);
   }
  }
 }
+
+const near=(actual,expected)=>assert(Math.abs(actual-expected)<1e-8,`${actual} != ${expected}`);
+const minY=part=>part[1]-part[4]/2;
+const maxY=part=>part[1]+part[4]/2;
+const euro=(detailed=true)=>{
+ const boxes=[];
+ near(drawEuroPallet((...part)=>boxes.push(part),0,0,0,1.2,.8,SURFACE.WOOD,detailed),.144);
+ return boxes;
+};
+const detailed=euro(),distant=euro(false);
+assert.equal(detailed.length,20);
+assert(distant.length<detailed.length,'distant pallets require less geometry');
+const at=(value,target)=>Math.abs(value-target)<1e-8;
+const topBoards=detailed.filter(part=>at(maxY(part),.144));
+const lowerBoards=detailed.filter(part=>at(minY(part),0));
+const blocks=detailed.filter(part=>at(minY(part),.022)&&at(maxY(part),.10));
+const crosspieces=detailed.filter(part=>at(minY(part),.10)&&at(maxY(part),.122));
+assert.equal(topBoards.length,5);
+assert.equal(lowerBoards.length,3);
+assert.equal(blocks.length,9);
+assert.equal(crosspieces.length,3);
+assert.equal(new Set(blocks.map(part=>part[0])).size,3);
+assert.equal(new Set(blocks.map(part=>part[2])).size,3);
+assert(topBoards.every(part=>at(part[3],1.2)&&at(part[4],.022)));
+assert(crosspieces.every(part=>at(part[5],.8)));
+for(const parts of [detailed,distant]){
+ assert(parts.every(part=>part[7]===SURFACE.WOOD));
+ near(Math.min(...parts.map(part=>part[0]-part[3]/2)),-.60);
+ near(Math.max(...parts.map(part=>part[0]+part[3]/2)),.60);
+ near(Math.min(...parts.map(part=>part[2]-part[5]/2)),-.40);
+ near(Math.max(...parts.map(part=>part[2]+part[5]/2)),.40);
+ const hasWood=(x,y,z)=>parts.some(([px,py,pz,w,h,d])=>Math.abs(x-px)<w/2&&Math.abs(y-py)<h/2&&Math.abs(z-pz)<d/2);
+ for(const x of [-.58,.58])for(const z of [-.18,.18])assert(!hasWood(x,.06,z),'end fork openings are unobstructed');
+ for(const z of [-.38,.38])for(const x of [-.26,.26])assert(!hasWood(x,.06,z),'side fork openings are unobstructed');
+}
+
+const platform={x:10,z:2,w:1.44,d:1.64,base:.8};
+const pair=[];
+near(drawShelfPallets((...part)=>pair.push(part),platform,SURFACE.WOOD),platform.base+PALLET_HEIGHT);
+const left=pair.filter(part=>part[2]<platform.z),right=pair.filter(part=>part[2]>platform.z);
+assert.equal(left.length,detailed.length);
+assert.equal(right.length,detailed.length);
+near(Math.min(...left.map(part=>part[2]-part[5]/2)),platform.z-.81);
+near(Math.max(...left.map(part=>part[2]+part[5]/2)),platform.z-.01);
+near(Math.min(...right.map(part=>part[2]-part[5]/2)),platform.z+.01);
+near(Math.max(...right.map(part=>part[2]+part[5]/2)),platform.z+.81);
+
+// The app batches pallet geometry separately. Every model requests one support
+// platform in that batch, including empty, merged and floor-mounted shelves.
+for(const [model,ids] of [
+ ['shelf',['S3-D-9']],['shelf',['S3-A-1','S3-B-1']],['wing',['S3-D-9']],
+ ['hood',['S3-A-1','S3-B-1']],['hood',['S4-F-1']],['piston',['S3-D-9']],
+ ['bumper',['S3-D-9']],['headlight',['S3-D-9']],['headlightDouble',['S3-D-9']],
+ ['wingRepair',['S3-A-1']],['wingRepair',['S4-F-1']]
+]){
+ const b=e.bounds(e.apply([],ids,model)[0]);
+ const supportY=model==='wingRepair'?0:b.base;
+ for(const occupied of [false,true])for(const side of [-1,1]){
+  const platforms=[],boxes=[],faces=[];
+  drawShelf((...part)=>boxes.push(part),face=>faces.push(face),b,model,side,'53677a',occupied,SURFACE,(support,material)=>{
+   platforms.push(support);
+   assert.equal(material,SURFACE.WOOD);
+   return support.base+PALLET_HEIGHT;
+  });
+  assert.equal(platforms.length,1,'a shelf uses one platform level even when physically double height');
+  near(platforms[0].base,supportY);
+  assert(boxes.every(part=>part[7]!==SURFACE.WOOD),'the batched platform is not duplicated in the stock mesh');
+  const productBottom=supportY+PALLET_HEIGHT;
+  for(const part of boxes.slice(1))assert(minY(part)>=productBottom-.001&&maxY(part)<=b.top+.001);
+  for(const face of faces)for(const [,y] of face)assert(y>=productBottom-.001&&y<=b.top+.001);
+  if(model==='shelf'||!occupied&&model!=='piston')assert.equal(boxes.length+faces.length,1,'the address marker is the only non-pallet geometry of an empty shelf');
+ }
+}
+console.log('Euro pallet structure, empty shelves, and stock support passed');

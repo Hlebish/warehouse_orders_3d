@@ -96,23 +96,28 @@ main.map-shell{width:100%;max-width:none;height:100vh;height:100dvh;min-height:0
 /* Canvas and scene labels must share the same native touch policy. */
 #gl,#labels,#labels .scene-pin{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 
-/* Compact, non-interactive stock list anchored to the selected cell. */
-.cell-article-popup{position:absolute;transform:translateX(-50%);z-index:4;pointer-events:none;padding:4px 7px;border:1px solid #bda45e;border-radius:7px;background:#142330f5;color:#f1e7c7;box-shadow:0 3px 10px #0005;font:600 11px/19px system-ui,sans-serif;text-align:left;overflow:hidden}.cell-article-popup>div{height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cell-article-popup>div+div{border-top:1px solid #ffffff13}.cell-article-popup>div:last-child{color:#f1e7c7}
-
-/* Search chooser floats over the canvas; cell selection never resizes the stage. */
-#stage>#result-panel{position:absolute;z-index:6;top:92px;left:8px;right:auto;width:min(280px,calc(100% - 16px));max-height:26%;margin:0;padding:5px 7px;background:#172330f5;box-shadow:0 4px 12px #0004;overflow:auto}.search-result-head{display:flex;align-items:center;justify-content:space-between;gap:5px}.search-result-head #clear-selection{min-height:25px;padding:2px 8px}.search-result-head #result-count{font-size:11px}#stage>#result-panel #results{margin-top:4px}#stage>#result-panel #message{font-size:11px}#route-overlay #clear-route{font-size:11px;min-height:25px;padding:3px 6px;pointer-events:auto}@media(max-height:450px){#stage>#result-panel{top:42px;max-height:35%}}
+/* Search results and selected stock share a compact row above the 3D view. */
+.map-lists{display:flex;align-items:flex-start;gap:6px;min-width:0;margin:0 12px;flex:0 0 auto}
+.map-lists:not(:has(> :not([hidden]))){display:none}
+.map-lists>#result-panel,.map-lists>#cell-articles{flex:0 1 auto;min-width:0;margin:0;padding:5px 8px;max-height:min(118px,24dvh);overflow:auto}
+#cell-articles{border:1px solid #726747;border-radius:8px;background:#172330;color:#e9d6a2;font-size:11px;line-height:1.25}
+#article-cell-address{display:block;font-size:11px}
+.search-result-head{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.search-result-head #clear-selection,.search-result-head #toggle-results{min-height:25px;padding:2px 8px}
+.search-result-head #result-count{font-size:11px}
+#result-panel #message{font-size:11px}
+#route-overlay #clear-route{font-size:11px;min-height:25px;padding:3px 6px;pointer-events:auto}
 
 .landmark-tag{pointer-events:none;z-index:1;font-size:11px;font-weight:600;line-height:1.15;padding:5px 7px;border-color:#8797a8;background:#243746e8;color:#e1e9f0;white-space:nowrap}@media(max-width:760px){.landmark-tag{font-size:10px;padding:4px 6px}}
 
-/* Small stock tooltip: intrinsic width and dense rows; never cover scene controls. */
-.cell-article-popup{width:max-content;max-width:112px;transform:none;padding:2px 4px;border-radius:4px;font:500 10px/14px system-ui,sans-serif;background:#142330f2;box-shadow:0 2px 5px #0004;z-index:1}.cell-article-popup>div{height:14px;line-height:14px}.scene-pin{z-index:3}.tag.active{z-index:3}
+.scene-pin{z-index:3}.tag.active{z-index:3}
 
 #stage>#error{inset:auto 12px 50% 12px;transform:translateY(50%);z-index:8;margin:auto;max-width:340px;text-align:center;padding:12px 15px;border:1px solid #6b8395;box-shadow:0 4px 18px #0006;font-size:13px;pointer-events:none}
 
-/* Keep address selection and target focus compact and out of the map layout. */
-#stage>#result-panel{width:max-content;max-width:min(240px,calc(100% - 16px))}
-#stage>#result-panel #results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:104px;overflow-y:auto;overflow-x:hidden}
-#stage>#result-panel #results[hidden]{display:none!important}
+/* Keep address selection compact with its own scrolling list. */
+#result-panel #results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:min(75px,15dvh);overflow-y:auto;overflow-x:hidden}
+#result-panel:not(:only-child){max-width:min(58%,360px)}
+#result-panel:has(+ [hidden]),#result-panel:only-child{max-width:min(100%,450px)}
 #results button[aria-pressed=true]{border-color:#f5ca63;background:#574d35;color:#fff0bf}
 #toggle-results{font-size:11px;min-height:25px;padding:3px 7px;white-space:nowrap}
 .route-caption-row{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
@@ -138,13 +143,15 @@ main.map-shell{width:100%;max-width:none;height:100vh;height:100dvh;min-height:0
 
 #edit-piston{border-color:#398591;background:#204452}#edit-reset{grid-column:1/-1}
 
-#article-fallback{font-size:10px;line-height:1.35;color:#e9d6a2;white-space:pre-line;overflow-wrap:anywhere;max-height:48px;overflow-y:auto;padding:3px 4px;border-left:2px solid #bda45e;background:#192b39;border-radius:3px;scrollbar-width:thin}#article-fallback[hidden]{display:none!important}
+#article-fallback{font-size:11px;line-height:1.35;white-space:pre-line;overflow-wrap:anywhere;max-height:min(49px,12dvh);overflow-y:auto;margin-top:2px;scrollbar-width:thin}
+@media(max-width:760px){.map-lists{margin:0 9px;gap:4px}.map-lists>#result-panel,.map-lists>#cell-articles{padding:3px 6px}.search-result-head{flex-wrap:wrap}}
+@media(max-height:450px){.map-lists{gap:5px}.map-lists>#result-panel,.map-lists>#cell-articles{max-height:min(88px,25dvh);padding:3px 6px}}
 
 #edit-bumper{border-color:#b5c1c9;background:#344451;color:#f4f4f1}
 
 .gps-marker{position:absolute;width:25px;height:25px;transform:translate(-50%,-50%) rotate(var(--heading,0deg));border:2px solid white;background:#218de8;border-radius:50%;box-shadow:0 0 0 5px #59baff44,0 2px 8px #0009;z-index:3;pointer-events:none}.gps-marker:after{content:'';position:absolute;left:6px;top:3px;width:9px;height:14px;background:white;clip-path:polygon(50% 0,100% 100%,50% 73%,0 100%)}#design-code{width:100%;min-height:44px;resize:vertical;background:#14202d;color:#dce8f2;border:1px solid #52677d;border-radius:5px;font:10px monospace}#design-sync-status{font-size:10px;color:#9eb7ca;overflow-wrap:anywhere}
 
-#stage>#result-panel #results.with-details{grid-template-columns:minmax(0,1fr)}
+#result-panel #results.with-details{grid-template-columns:minmax(0,1fr)}
 #results.with-details button{min-width:0;white-space:normal}
 .match-line{display:block;margin-top:2px;color:inherit;font-size:11px;line-height:1.35;overflow-wrap:anywhere}
 

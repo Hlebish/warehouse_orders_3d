@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const {cells,racks,streets,searchDetails,cellArticles,cellTone,cellFocusPose,linkedCellMatches,routeDistance,articlePopupPosition,points,route,sections,RACK_WIDTH,applyInventory,walkingPlan,streetOverviewPose,exactArticleMatches,mapLinkQuery}=WarehouseLayout;
+const {cells,racks,streets,searchDetails,cellArticles,cellTone,cellFocusPose,linkedCellMatches,routeDistance,points,route,sections,RACK_WIDTH,applyInventory,walkingPlan,streetOverviewPose,exactArticleMatches,mapLinkQuery}=WarehouseLayout;
 const $=id=>document.getElementById(id), canvas=$('gl'), labels=$('labels'), stage=$('stage');
 const gl=canvas.getContext('webgl',{antialias:true,alpha:false});
 const touchDisplay=matchMedia('(pointer: coarse) and (hover: none)');
@@ -7,21 +7,24 @@ const ctx=gl?null:canvas.getContext('2d');if(!gl&&!ctx){$('error').hidden=false;
 const {TEXTURE_SIZE,SURFACE,makePixels}=WarehouseMaterials;
 const {LIGHTMAP_SIZE,FLOOR_MIN_X,FLOOR_MIN_Z,FLOOR_WIDTH,FLOOR_DEPTH,LIGHT_DIRECTION,makeFloorLightmap}=WarehouseLighting;
 const {PLAIN,CONCRETE,STEEL,WOOD,CARDBOARD}=SURFACE;
+const {PALLET_HEIGHT,drawShelfPallets}=WarehouseShelves;
 const VERTEX_SIZE=9;
+const PALLET_PLATFORM_DEPTH=1.64;
 const vsrc=`
- attribute vec3 p,c,surface;
+ attribute vec3 p,c,surface,instanceOffset;
  uniform vec3 eye,right,up,forward;
  uniform float aspect,zoom;
  uniform vec4 floorBounds;
  varying mediump vec3 color,material;
  varying mediump vec2 floorUV;
  void main(){
-  vec3 v=p-eye;
+  vec3 world=p+instanceOffset;
+  vec3 v=world-eye;
   float d=dot(v,forward);
   gl_Position=vec4(dot(v,right)*zoom/aspect,dot(v,up)*zoom,1.00040008*d-.40008002,d);
-  color=c;
-  material=surface;
-  floorUV=(p.xz-floorBounds.xy)/floorBounds.zw;
+  color=c*(1.0+0.15*clamp(instanceOffset.y/4.6,0.0,1.0));
+  material=vec3(surface.xy+instanceOffset.xz*vec2(0.31,0.43),surface.z);
+  floorUV=(world.xz-floorBounds.xy)/floorBounds.zw;
  }`;
 const fsrc=`
  precision mediump float;
@@ -43,6 +46,15 @@ const fsrc=`
  }`;
 function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 let uniforms,buffer,floorPixels,contextLost=false;
+let geometryAttributes,instanceAttribute,palletsGL;
+let palletPositions=[],palletInstances=[];
+function bindGeometry(source){
+ gl.bindBuffer(gl.ARRAY_BUFFER,source);
+ for(const [index,attribute] of geometryAttributes.entries()){
+  gl.enableVertexAttribArray(attribute);
+  gl.vertexAttribPointer(attribute,3,gl.FLOAT,false,VERTEX_SIZE*4,index*12);
+ }
+}
 function initGL(){
  if(!gl)return;
  const program=gl.createProgram();
@@ -53,13 +65,14 @@ function initGL(){
  gl.useProgram(program);
  uniforms=Object.fromEntries(['eye','right','up','forward','aspect','zoom'].map(name=>[name,gl.getUniformLocation(program,name)]));
  buffer=gl.createBuffer();
- gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
- for(const [index,name] of ['p','c','surface'].entries()){
-  const attribute=gl.getAttribLocation(program,name);
-  gl.enableVertexAttribArray(attribute);
-  gl.vertexAttribPointer(attribute,3,gl.FLOAT,false,VERTEX_SIZE*4,index*12);
- }
- // Each repeating material occupies one channel, so all surfaces share one texture and draw call.
+ geometryAttributes=['p','c','surface'].map(name=>gl.getAttribLocation(program,name));
+ instanceAttribute=gl.getAttribLocation(program,'instanceOffset');
+ gl.disableVertexAttribArray(instanceAttribute);
+ gl.vertexAttrib3f(instanceAttribute,0,0,0);
+ const extension=gl.getExtension('ANGLE_instanced_arrays');
+ palletsGL=extension?{extension,stream:gl.createBuffer(),meshes:[]}:null;
+ bindGeometry(buffer);
+ // Each repeating material occupies one channel of the same texture.
  gl.activeTexture(gl.TEXTURE0);
  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TEXTURE_SIZE,TEXTURE_SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,makePixels());
@@ -231,7 +244,70 @@ function buildPackingTable(){
  box(x-.65,1.232,z,.055,.004,.32,'e6c893');
  for(let i=0;i<4;i++)box(x+.68,.957+i*.014,z,.56,.014,.36,i%2?'ad865a':'c49b69',CARDBOARD);
 }
-function build(){vertices=[];floorBox(0,-.18,-.6,33,.32,24,'59626a');
+const BEAM_HEIGHT=.085,LEVEL_PITCH=.88,RAIL_OFFSET=RACK_WIDTH/2-.10;
+function shelfBase(level,onFloor){
+ return onFloor?-.02:.12+level*LEVEL_PITCH+BEAM_HEIGHT/2;
+}
+function placePallets(x,z,base){
+ if(palletsGL)palletPositions.push(x,base,z);
+ else drawShelfPallets(box,{x,z,w:RACK_WIDTH,d:PALLET_PLATFORM_DEPTH,base},WOOD,false);
+}
+function preparePallets(){
+ if(!palletsGL)return;
+ if(palletInstances[0]?.length!==palletPositions.length){
+  palletInstances=[new Float32Array(palletPositions.length),new Float32Array(palletPositions.length)];
+ }
+ if(palletsGL.meshes.length)return;
+ // Store one pair of pallets per detail level. Camera motion only streams positions.
+ const previous=vertices;
+ for(const detailed of [true,false]){
+  vertices=[];
+  drawShelfPallets(box,{x:0,z:0,w:RACK_WIDTH,d:PALLET_PLATFORM_DEPTH,base:0},WOOD,detailed);
+  const mesh=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,mesh);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
+  palletsGL.meshes.push({mesh,count:vertices.length/VERTEX_SIZE});
+ }
+ vertices=previous;
+}
+function drawPallets(){
+ if(!palletsGL||!palletPositions.length)return;
+ const {eye,right,up,forward,zoom,aspect}=basis;
+ const spreadX=aspect/zoom,spreadY=1/zoom;
+ // Bound a two-pallet platform by a sphere and reject off-screen platforms.
+ const paddingX=1.06*Math.hypot(1,spreadX),paddingY=1.06*Math.hypot(1,spreadY);
+ const positions=palletPositions;
+ const sizes=[0,0];
+ for(let i=0;i<positions.length;i+=3){
+  const x=positions[i]-eye[0],y=positions[i+1]+PALLET_HEIGHT/2-eye[1],z=positions[i+2]-eye[2];
+  const depth=x*forward[0]+y*forward[1]+z*forward[2];
+  if(depth<-.9||
+    Math.abs(x*right[0]+y*right[1]+z*right[2])>depth*spreadX+paddingX||
+    Math.abs(x*up[0]+y*up[1]+z*up[2])>depth*spreadY+paddingY)continue;
+  const lod=depth<13?0:1;
+  const buffer=palletInstances[lod],offset=sizes[lod];
+  buffer[offset]=positions[i];buffer[offset+1]=positions[i+1];buffer[offset+2]=positions[i+2];
+  sizes[lod]+=3;
+ }
+ const {extension,stream,meshes}=palletsGL;
+ gl.enableVertexAttribArray(instanceAttribute);
+ extension.vertexAttribDivisorANGLE(instanceAttribute,1);
+ for(let i=0;i<meshes.length;i++){
+  if(!sizes[i])continue;
+  bindGeometry(meshes[i].mesh);
+  gl.bindBuffer(gl.ARRAY_BUFFER,stream);
+  gl.bufferData(gl.ARRAY_BUFFER,palletInstances[i].subarray(0,sizes[i]),gl.STREAM_DRAW);
+  gl.vertexAttribPointer(instanceAttribute,3,gl.FLOAT,false,0,0);
+  extension.drawArraysInstancedANGLE(gl.TRIANGLES,0,meshes[i].count,sizes[i]/3);
+ }
+ extension.vertexAttribDivisorANGLE(instanceAttribute,0);
+ gl.disableVertexAttribArray(instanceAttribute);
+ gl.vertexAttrib3f(instanceAttribute,0,0,0);
+ bindGeometry(buffer);
+}
+function build(){
+ vertices=[];palletPositions=[];
+ floorBox(0,-.18,-.6,33,.32,24,'59626a');
  buildLandmarks();
  // low perimeter walls, leaving an opening at the ramp and adjoining warehouse
  box(16.4,.22,-.6,.23,.5,24,'8995a0',CONCRETE);box(-16.4,.22,-7.3,.23,.5,10,'8995a0',CONCRETE);box(-16.4,.22,7.8,.23,.5,7.2,'8995a0',CONCRETE);
@@ -260,38 +336,51 @@ function build(){vertices=[];floorBox(0,-.18,-.6,33,.32,24,'59626a');
    for(let i=0;i<=5;i++){
     if(stack.some(c=>i>c.levelStart&&i<c.levelStart+c.levelSpan))continue;
     const lower=stack.find(c=>c.levelStart+c.levelSpan===i),upper=stack.find(c=>c.levelStart===i);
-    if(i===0&&upper&&shelfIndex.get(upper.id)?.model==='wingRepair')continue;
+    const onFloor=i===0&&upper&&shelfIndex.get(upper.id)?.model==='wingRepair';
     const group=lower&&shelfIndex.get(lower.id);
     if(group&&upper&&group.ids.includes(upper.id))continue;
-    for(const xx of [s.x-RACK_WIDTH/2+.0425,s.x+RACK_WIDTH/2-.0425])box(xx,.12+i*.88,q.z,.08,.085,1.64,'b5262d',STEEL);
-    box(s.x,.12+i*.88,q.z,RACK_WIDTH,.07,1.64,'8f734f',WOOD);
+    if(!onFloor){
+     for(const xx of [s.x-RAIL_OFFSET,s.x+RAIL_OFFSET])box(xx,.12+i*LEVEL_PITCH,q.z,.08,BEAM_HEIGHT,1.64,'b5262d',STEEL);
+    }
+    if(upper)placePallets(s.x,q.z,shelfBase(i,onFloor));
    }
   }
   for(const c of s.members){
    const entry=shelfIndex.get(c.id);
-   if(!entry){
-    const color=tone(c);
-    box(c.x,c.y,c.z,c.w,c.h,c.d,color,color==='53677a'?STEEL:PLAIN);
-    continue;
+   const aisle=streets.find(v=>v.id===c.street),side=Math.sign(aisle.x-c.x);
+   if(!entry&&inventoryReady&&c.items.length){
+    const height=.43,base=shelfBase(c.levelStart,false)+PALLET_HEIGHT;
+    box(c.x,base+height/2,c.z,c.w*.82,height,c.d*.78,'637381',STEEL);
+   }else if(entry?.ids[0]===c.id){
+    const b=shelfEditor.bounds(entry);
+    const top=shelfBase(c.levelStart,entry.model==='wingRepair')+PALLET_HEIGHT;
+    // The rack already owns the two pallets. Models start at the same platform height.
+    const occupied=inventoryReady&&b.cells.some(v=>v.items.length>0);
+    WarehouseShelves.drawShelf(box,meshQuad,b,entry.model,side,null,editing||occupied,SURFACE,()=>top);
    }
-   if(entry.ids[0]!==c.id)continue;
-   const b=shelfEditor.bounds(entry),aisle=streets.find(v=>v.id===c.street),side=Math.sign(aisle.x-c.x);
-   // Body panels follow occupancy; piston models are permanent landmarks.
-   const occupied=inventoryReady&&b.cells.some(v=>v.items.length>0);
-   WarehouseShelves.drawShelf(box,meshQuad,b,entry.model,side,'53677a',editing||occupied,SURFACE);
-   // Individual address markers, never a green group-wide indicator.
-   for(const member of b.cells){
-    const color=tone(member);
-    box(member.x+side*.69,member.y-member.h/2+.07,member.z,.035,.09,member.d-.12,color);
-    if(!editing||!highlight(member))continue;
-    box(member.x+side*.64,member.y,member.z-member.d/2+.03,.035,member.h-.12,.045,'f5ca63');
-    box(member.x+side*.64,member.y,member.z+member.d/2-.03,.035,member.h-.12,.045,'f5ca63');
+   const color=tone(c);
+   // Address colors sit on the supporting rail, leaving the fork openings clear.
+   const shared=entry?.ids.length===2;
+   const index=shared?entry.ids.indexOf(c.id):0;
+   const markerZ=shared?c.z+(index-.5)*(c.d/2):c.z;
+   const markerY=entry?.model==='wingRepair'?shelfBase(0,true)+PALLET_HEIGHT-.013:.12+(c.levelStart-index)*LEVEL_PITCH;
+   box(c.x+side*(RAIL_OFFSET+.044),markerY,markerZ,.012,.029,shared?c.d/2-.12:c.d-.12,color);
+   if(editing&&highlight(c)){
+    box(c.x+side*.64,c.y,c.z-c.d/2+.03,.035,c.h-.12,.045,'f5ca63');
+    box(c.x+side*.64,c.y,c.z+c.d/2-.03,.035,c.h-.12,.045,'f5ca63');
    }
   }
  }
  if(targetAisle)WarehouseShelves.drawBayFrame(box,selected,targetAisle.x,RACK_WIDTH);
  count=vertices.length/VERTEX_SIZE;
- if(gl){if(!contextLost){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);}vertices=[];}
+ if(gl){
+  if(!contextLost){
+   preparePallets();
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
+  }
+  vertices=[];
+ }
  invalidate();
 }
 const markers=points.map(p=>({point:p,pos:[p.x,p.id==='photo'?.5:1.0,p.z],el:tag(p.name,p)}));const selectionTag=tag('');selectionTag.classList.add('active');selectionTag.hidden=true;
@@ -300,39 +389,15 @@ const landmarkLabels=[
  {pos:[12.4,1.5,12.65],el:tag('Лестница')}
 ];
 for(const m of landmarkLabels){m.el.classList.add('landmark-tag');m.el.hidden=true;}
-const articlePopup=document.createElement('div');articlePopup.className='cell-article-popup';articlePopup.hidden=true;articlePopup.setAttribute('aria-label','Артикулы выбранной ячейки');labels.appendChild(articlePopup);let popupRows=0,popupWidth=0,popupHeight=0,popupViewportWidth=0;
-function renderArticlePopup(){
- articlePopup.replaceChildren();popupRows=0;popupWidth=0;popupHeight=0;popupViewportWidth=0;
- const fallback=$('article-fallback');fallback.hidden=true;fallback.textContent='';
- if(editing||!selected){articlePopup.hidden=true;return;}
+function renderCellDetail(){
+ const panel=$('cell-articles'),list=$('article-fallback');
+ panel.hidden=editing||!selected;
+ if(panel.hidden){list.textContent='';return;}
  const articles=inventoryReady?cellArticles(selected.items):[],rows=articles.slice(0,5);
  if(!rows.length)rows.push(!inventoryReady?'Нет данных':selected.items.length?'Нет артикулов':'Пусто');
  if(articles.length>5)rows.push('+'+(articles.length-5)+' ещё');
- for(const text of rows){const row=document.createElement('div');row.textContent=text;articlePopup.appendChild(row);}
- popupRows=rows.length;fallback.textContent=rows.join('\n');
-}
-function showArticleFallback(){
- if(!articlePopup.hidden)articlePopup.hidden=true;
- const fallback=$('article-fallback');
- const hidden=!popupRows||!selected||editing;
- if(fallback.hidden!==hidden)fallback.hidden=hidden;
-}
-function placeArticlePopup(xy,off,w,h){
- const fallback=$('article-fallback');
- if(!popupRows||editing||!selected){articlePopup.hidden=true;fallback.hidden=true;return;}
- // A selected address always has a list, including when off-screen.
- if(off||!xy||w<80){showArticleFallback();return;}
- if(!popupWidth||popupViewportWidth!==w){
-  articlePopup.hidden=false;articlePopup.style.maxWidth=Math.min(112,w-10)+'px';
-  popupWidth=articlePopup.offsetWidth;popupHeight=articlePopup.offsetHeight;popupViewportWidth=w;
- }
- if(!popupWidth||!popupHeight){showArticleFallback();return;}
- const rect=labels.getBoundingClientRect();
- const visible=[selectionTag,...markers.map(m=>m.el),...landmarkLabels.map(m=>m.el),$('route-overlay'),$('edit-panel'),$('result-panel'),stage.querySelector('.map-tools'),stage.querySelector('.legend')];
- const obstacles=visible.filter(el=>el&&!el.hidden&&el.getClientRects().length).map(el=>{const r=el.getBoundingClientRect();return {left:r.left-rect.left,right:r.right-rect.left,top:r.top-rect.top,bottom:r.bottom-rect.top};});
- const pos=articlePopupPosition({x:xy[0],y:xy[1],width:selectionTag.offsetWidth,height:selectionTag.offsetHeight},popupWidth,popupHeight,w,h,obstacles);
- if(!pos){showArticleFallback();return;}
- fallback.hidden=true;articlePopup.hidden=false;articlePopup.style.left=pos.left+'px';articlePopup.style.top=pos.top+'px';
+ $('article-cell-address').textContent='Артикулы · '+selected.id;
+ list.textContent=rows.join('\n');
 }
 function tag(text,point){const el=document.createElement(point?'button':'span');el.className=point?'tag scene-pin':'tag';el.textContent=text;if(point){el.type='button';el.setAttribute('aria-label','Перейти к точке '+point.name);el.setAttribute('aria-pressed',String(point.id===origin?.id));el.dataset.pointId=point.id;el.onclick=e=>{if(e.detail===0)choosePoint(point);};}labels.appendChild(el);return el;}
 function project(pos,width,height){
@@ -416,6 +481,7 @@ function frame(t){
   gl.uniform1f(uniforms.aspect,basis.aspect);
   gl.uniform1f(uniforms.zoom,basis.zoom);
   gl.drawArrays(gl.TRIANGLES,0,count);
+  drawPallets();
  }else drawCanvas(w,h);
 
  const gpsXY=gpsPoint&&routePath.length?project([gpsPoint.x,.18,gpsPoint.z],width,height):null;
@@ -439,12 +505,7 @@ function frame(t){
   selectionTag.textContent=(off?'Цель: ':'')+(editing&&editIds.length?editIds.join(' + '):selected.id);
   selectionTag.style.left=x+'px';
   selectionTag.style.top=y+'px';
-  placeArticlePopup([x,y],off,width,height);
- }else{
-  if(!selectionTag.hidden)selectionTag.hidden=true;
-  if(selected&&walking&&!editing)showArticleFallback();
-  else{articlePopup.hidden=true;$('article-fallback').hidden=true;}
- }
+ }else if(!selectionTag.hidden)selectionTag.hidden=true;
 }
 function targetFromEye(eye,yaw,pitch,distance){return sub(eye,[distance*Math.sin(yaw)*Math.cos(pitch),distance*Math.sin(pitch),distance*Math.cos(yaw)*Math.cos(pitch)]);}
 function move(to,duration=550){
@@ -490,7 +551,6 @@ function overview(top=false){stopFlight();walkView=false;const fit=wideStreetPos
 function clearRoute(rebuild=true){stopFlight();routePath=[];gpsPoint=null;gpsDone=0;gpsTotal=0;routeArrived=false;routeStep=0;routeSteps=0;if(rebuild)build();updateNavigationMarkers();updateActions();}
 let inventoryReady=false,lastQuery='',linkedOrder=null,resultsExpanded=true,lastClearedCell=null;
 function linkedHits(){return linkedCellMatches(linkedOrder,inventoryReady);}
-function renderCellDetail(){renderArticlePopup();}
 function updateShelfEditor(){
  $('edit-mode').setAttribute('aria-pressed',String(editing));$('edit-mode').textContent=editing?'Готово':'Ред.';
  $('edit-panel').hidden=!editing;$('route-overlay').hidden=editing;
@@ -608,7 +668,7 @@ function refreshInventory(data,ready){
  updateNavigationMarkers();updateActions();
 }
 window.WarehouseInventory={refresh:refreshInventory};
-function runSearch(q){if(editing){const c=cells.find(c=>c.id===WarehouseLayout.normalizeAddress(q));if(c){pickEdit(c,true);$('edit-focus').onclick();}else $('edit-status').textContent='Введите существующий адрес ячейки, например S3-K-7.';return;}linkedOrder=null;resultsExpanded=true;clearRoute(false);lastQuery=q.trim().slice(0,120);refreshSearchMatches(lastQuery);if(!hits.length){selected=null;renderArticlePopup();$('message').textContent=/^[SС]\s*[1-5][\s,;–—-]*[A-ZАВСЕНК]/iu.test(lastQuery)?'Такой ячейки нет на карте.':inventoryReady?'Совпадений нет.':'Для поиска товара войдите через Google.';build();updateNavigationMarkers();updateActions();return;}$('message').textContent='Найдено: '+hits.length+'. Выберите действие.';select(hits[0]);}
+function runSearch(q){if(editing){const c=cells.find(c=>c.id===WarehouseLayout.normalizeAddress(q));if(c){pickEdit(c,true);$('edit-focus').onclick();}else $('edit-status').textContent='Введите существующий адрес ячейки, например S3-K-7.';return;}linkedOrder=null;resultsExpanded=true;clearRoute(false);lastQuery=q.trim().slice(0,120);refreshSearchMatches(lastQuery);if(!hits.length){selected=null;renderCellDetail();$('message').textContent=/^[SС]\s*[1-5][\s,;–—-]*[A-ZАВСЕНК]/iu.test(lastQuery)?'Такой ячейки нет на карте.':inventoryReady?'Совпадений нет.':'Для поиска товара войдите через Google.';build();updateNavigationMarkers();updateActions();return;}$('message').textContent='Найдено: '+hits.length+'. Выберите действие.';select(hits[0]);}
 function hasStreetOrigin(){return !!origin&&streets.some(s=>s.id===origin.id);}
 function updateActions(){
  updateShelfEditor();
@@ -660,7 +720,7 @@ function flyRoute(){
 }
 function updateNavigationMarkers(){for(const m of markers)m.el.setAttribute('aria-pressed',String(m.point.id===origin?.id));}
 function choosePoint(p){clearRoute(false);walkView=false;origin=p;build();updateNavigationMarkers();updateActions();move(wideStreetPose(p),650);$('message').textContent='Точка отправления: '+p.name+'. '+(!hasStreetOrigin()?'Для маршрута выберите S1–S5.':selected?'Можно проложить путь.':'Найдите ячейку.');}
-function clearSelection(){if(editing){setEditSelection([]);$('search').value='';updateSearchReset();return;}if(selected)lastClearedCell=selected.id;resultsExpanded=true;clearRoute(false);selected=null;renderArticlePopup();selectionTag.hidden=true;hits=[];lastQuery='';linkedOrder=null;$('results').hidden=true;$('search').value='';updateSearchReset();$('message').textContent='Выделение снято.';build();updateNavigationMarkers();updateActions();}
+function clearSelection(){if(editing){setEditSelection([]);$('search').value='';updateSearchReset();return;}if(selected)lastClearedCell=selected.id;resultsExpanded=true;clearRoute(false);selected=null;renderCellDetail();selectionTag.hidden=true;hits=[];lastQuery='';linkedOrder=null;$('results').hidden=true;$('search').value='';updateSearchReset();$('message').textContent='Выделение снято.';build();updateNavigationMarkers();updateActions();}
 function restoreLastCell(){
  if(selected||!lastClearedCell||lastQuery)return;
  const cell=cells.find(c=>c.id===lastClearedCell);if(!cell)return;

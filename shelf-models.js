@@ -52,14 +52,47 @@ function createShelfEditor(cells){
  function bounds(entry){const cs=entry.ids.map(id=>byId.get(id));const c=cs[0],last=cs.at(-1),base=c.y-c.h/2,top=last.y+last.h/2;return {x:c.x,z:c.z,y:(base+top)/2,w:c.w,h:top-base,d:c.d,base,top,cells:cs};}
  return {validate,index,group,pick,extend,apply,bounds,neighbor,canUse};
 }
-// Reference: tightly packed shaped cardboard envelopes, wooden pallets and teal piston cartons.
-function pallet(box,b,wood){
- const base=b.base+.005,w=b.w-.09,d=b.d-.06;
- // Solid wooden stringers and spaced deck boards.
- for(const z of [-.43,0,.43])box(b.x,base+.035,b.z+z*d,w,.07,.10,'957247',wood);
- for(let i=0;i<5;i++)box(b.x+(i-2)*w/5,base+.087,b.z,w/5-.025,.034,d,'b18d59',wood);
- return base+.104;
+const PALLET_HEIGHT=.144;
+const PALLET_BOARD=.022;
+const PALLET_BLOCK_HEIGHT=.078;
+// Board widths and positions are expressed in metres for a nominal 1.20 × .80 pallet.
+// The five top boards run along X, with three transverse boards underneath them.
+const TOP_BOARDS=[
+ [-.3275,.145,'b18d59'],[-.16375,.100,'c19b68'],[0,.145,'b68f5c'],
+ [.16375,.100,'bc9866'],[.3275,.145,'b18d59']
+];
+const OUTER_BLOCK_COLUMNS=[-.5275,.5275];
+const BLOCK_COLUMNS=[-.5275,0,.5275];
+const RUNNERS=[[-.35,.10],[0,.145],[.35,.10]];
+function drawEuroPallet(box,x,base,z,width,depth,wood,detailed=true){
+ const sx=width/1.2,sz=depth/.8;
+ const plankHeight=detailed?PALLET_BOARD:PALLET_BOARD*2;
+ for(const [offset,plankWidth,color] of TOP_BOARDS){
+  box(x,base+PALLET_HEIGHT-plankHeight/2,z+offset*sz,width,plankHeight,plankWidth*sz,color,wood);
+ }
+ if(detailed){
+  for(const offset of BLOCK_COLUMNS){
+   box(x+offset*sx,base+PALLET_HEIGHT-1.5*PALLET_BOARD,z,.145*sx,PALLET_BOARD,depth,'a58252',wood);
+  }
+ }
+ for(const [offset,runnerWidth] of RUNNERS){
+  const rowZ=z+offset*sz;
+  box(x,base+PALLET_BOARD/2,rowZ,width,PALLET_BOARD,runnerWidth*sz,'957247',wood);
+  for(const column of detailed?BLOCK_COLUMNS:OUTER_BLOCK_COLUMNS){
+   box(x+column*sx,base+PALLET_BOARD+PALLET_BLOCK_HEIGHT/2,rowZ,.145*sx,PALLET_BLOCK_HEIGHT,runnerWidth*sz,'927148',wood);
+  }
+ }
+ return base+PALLET_HEIGHT;
 }
+function drawShelfPallets(box,b,wood,detailed=true){
+ const gap=.02;
+ const width=Math.min(1.2,b.w-.03);
+ const depth=Math.min(.8,(b.d-.02-gap)/2);
+ const offset=(depth+gap)/2;
+ drawEuroPallet(box,b.x,b.base,b.z-offset,width,depth,wood,detailed);
+ return drawEuroPallet(box,b.x,b.base,b.z+offset,width,depth,wood,detailed);
+}
+// Reference: tightly packed shaped cardboard envelopes, wooden pallets and teal piston cartons.
 // Extrude a piecewise-profiled envelope along the stacking axis; the top
 // leans slightly sideways. The shaped silhouette is preserved on both faces.
 function envelope(quad,rows,z,base,lean,thickness,color,accent,cardboard){
@@ -244,10 +277,11 @@ function wingRepairStack(quad,b,base,side){
   }
  }
 }
-function drawShelf(box,quad,b,model,side,accent,showStock=true,{WOOD,CARDBOARD}={}){
- box(b.x+side*.57,b.base+.055,b.z,.065,.10,b.d-.06,accent);
+function drawShelf(box,quad,b,model,side,accent,showStock=true,{WOOD,CARDBOARD}={},placePallets){
+ if(accent)box(b.x+side*.57,b.base+.012,b.z,.065,.018,b.d-.06,accent);
+ const platform={x:b.x,z:b.z,w:b.w,d:b.d,base:model==='wingRepair'?0:b.base};
+ const base=placePallets?placePallets(platform,WOOD):drawShelfPallets(box,platform,WOOD);
  if(model==='shelf')return;
- const base=pallet(box,model==='wingRepair'?{...b,base:0}:b,WOOD);
  // Pistons are stored outside the address inventory: always show their assigned model.
  if(model==='piston'){pistonStock(box,b,base,side,CARDBOARD);return;}
  if(!showStock)return;
@@ -255,7 +289,8 @@ function drawShelf(box,quad,b,model,side,accent,showStock=true,{WOOD,CARDBOARD}=
  if(model==='headlight'||model==='headlightDouble'){headlightCartons(box,b,base,side,model==='headlight'?1:2,CARDBOARD);return;}
  if(model==='bumper'){bumperStock(quad,b,base,side);return;}
  for(const pack of packingPlan(b,model)){
-  if(model==='wing')wingPack(quad,b,base,side,pack,CARDBOARD);else hoodPack(quad,b,base,side,pack,CARDBOARD);
+  const fitted={...pack,height:Math.min(pack.height,b.top-base-.001)};
+  if(model==='wing')wingPack(quad,b,base,side,fitted,CARDBOARD);else hoodPack(quad,b,base,side,fitted,CARDBOARD);
  }
 }
 // Two painted chevrons lead from the aisle centre toward the selected bay.
@@ -278,6 +313,6 @@ function drawBayFrame(box,cell,aisleX,rackWidth){
   box(x,cell.y,cell.z+edge*cell.d/2,.075,cell.h-thickness,thickness,'ffbd43');
  }
 }
-const api={createShelfEditor,drawShelf,packingPlan,drawBayApproach,drawBayFrame};
+const api={createShelfEditor,drawShelf,drawEuroPallet,drawShelfPallets,PALLET_HEIGHT,packingPlan,drawBayApproach,drawBayFrame};
 if(typeof module!=='undefined')module.exports=api;else root.WarehouseShelves=api;
 })(globalThis);
