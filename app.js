@@ -379,8 +379,12 @@ function build(){
   const d=s.d-.02;
   const bays=s.members.filter(c=>c.letter===s.members[0].letter);
   const lowerByBay=new Map(bays.map(c=>[c.n,s.members.filter(v=>v.n===c.n).sort((a,b)=>a.y-b.y)]));
+  const postPositions=[s.z-d/2,s.z+d/2];
+  for(let i=1;i<bays.length;i++){
+   postPositions.push((bays[i-1].z+bays[i].z)/2);
+  }
   for(const xx of [s.x-RACK_WIDTH/2+.0425,s.x+RACK_WIDTH/2-.0425]){
-   for(const zz of [s.z-d/2,s.z+d/2])box(xx,2.3,zz,.085,4.6,.085,'9eabb4',STEEL);
+   for(const zz of postPositions)box(xx,2.3,zz,.085,4.6,.085,'9eabb4',STEEL);
   }
   for(const zz of [s.z-d/2,s.z+d/2])for(let i=0;i<5;i++){const a=s.x-RACK_WIDTH/2+.05,b=s.x+RACK_WIDTH/2-.05; rackBrace(i%2?a:b,.19+i*.88,i%2?b:a,.91+i*.88,zz);}
   for(const q of bays){
