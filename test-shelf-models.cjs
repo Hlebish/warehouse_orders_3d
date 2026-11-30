@@ -71,7 +71,7 @@ for(const c of cells)for(const model of ['wing','hood']){
  const plan=packingPlan(b,model);
  assert.deepEqual(plan,packingPlan(b,model));
  assert.equal(new Set(plan.map(p=>p.variant)).size,3);
- assert(plan.length>=(model==='wing'?4:3)&&plan.length<=(model==='wing'?6:4));
+ assert(plan.length>=(model==='wing'?4:10)&&plan.length<=(model==='wing'?6:10));
  layouts[model].add(JSON.stringify(plan.map(p=>p.variant)));
  for(let i=1;i<plan.length;i++){
   const a=plan[i-1],v=plan[i];

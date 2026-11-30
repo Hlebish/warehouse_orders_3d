@@ -127,9 +127,9 @@ const WING_STYLE=[
  {width:1,height:.59,depth:.132,color:'d0af7b',accent:'a38b64'}
 ];
 const HOOD_STYLE=[
- {width:.97,height:1.49,depth:.145,color:'c4a36e',accent:'af8c59'},
- {width:.91,height:1.46,depth:.165,color:'d0b382',accent:'a9895d'},
- {width:1,height:1.44,depth:.125,color:'bd9b65',accent:'c6a477'}
+ {width:.97,height:1.49,depth:.081,color:'c4a36e',accent:'af8c59'},
+ {width:.91,height:1.46,depth:.09,color:'d0b382',accent:'a9895d'},
+ {width:1,height:1.44,depth:.074,color:'bd9b65',accent:'c6a477'}
 ];
 // Stable pseudo-random arrangement keyed to the physical address, not frame
 // time or inventory. A shuffled cycle guarantees all three variants per shelf.
@@ -143,7 +143,7 @@ function packingPlan(b,model){
  let seed=shelfSeed(b,model);
  const random=()=>{seed=(seed+0x6D2B79F5)>>>0;let n=seed;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
  const wing=model==='wing',styles=wing?WING_STYLE:HOOD_STYLE;
- const count=wing?4+Math.floor(random()*3):3+Math.floor(random()*2);
+ const count=wing?4+Math.floor(random()*3):10;
  const lean=(wing?.065:.045)+random()*(wing?.045:.030);
  const pitch=(b.d-.26)/count,origin=b.z-lean*(wing?.62:1.49)/2;
  let order=[],out=[];
@@ -168,18 +168,59 @@ function wingPack(quad,b,base,side,p,cardboard){
 }
 function hoodPack(quad,b,base,side,p,cardboard){
  const {width:w,height:h,z,lean,depth,variant,color,accent}=p;
- const rows=HOOD_PROFILES[variant].map(([u,low,high])=>[[b.x+side*u*w,base+low*h],[b.x+side*u*w,base+high*h]]);
- envelope(quad,rows,z,base,lean,depth,color,accent,cardboard);
- const face=(u,y)=>[b.x+side*u*w,base+y*h,z+lean*y*h+depth/2+.001];
- // Distinct cardboard seam and printing patterns on the three packages.
- const stripe=variant===1?-.25:variant===2?.21:-.01;
- quad([face(stripe,.22),face(stripe+.015,.22),face(stripe+.015,.80),face(stripe,.80)],'a98a5e',1);
- const ink=variant===1?'93453c':'343638';
- const labelY=variant===2?.43:.60;
- quad([face(-.26,labelY),face(.24,labelY),face(.24,labelY+.10),face(-.26,labelY+.10)],ink,1);
- quad([face(-.21,labelY+.032),face(.18,labelY+.032),face(.18,labelY+.054),face(-.21,labelY+.054)],'ded6bb',1);
- const x=b.x+side*(w/2+.001),y=base+h*.48,mid=z+lean*(y-base);
- quad([[x,y-.065,mid-.045],[x,y+.065,mid-.045],[x,y+.065,mid+.045],[x,y-.065,mid+.045]],'eee6d4',1);
+ // Broad stamped face with chamfered shoulders. The two outer folds taper
+ // into a narrower spine, the part most visible from the aisle.
+ const profile=HOOD_PROFILES[variant];
+ function vertex(u,v,layer){
+  const taper=1-.34*Math.max(0,(Math.abs(u)-.28)/.22);
+  return [b.x+side*u*w,base+h*v,z+lean*h*v+layer*depth*taper/2];
+ }
+ for(let i=1;i<profile.length;i++){
+  const [u,bottom,top]=profile[i-1],[v,low,high]=profile[i];
+  for(const sign of [-1,1]){
+   quad([vertex(u,bottom,sign),vertex(v,low,sign),vertex(v,high,sign),vertex(u,top,sign)],
+        i===1||i===profile.length-1?accent:color,sign===1?1.04:.94,cardboard);
+  }
+  for(const [y1,y2,shade] of [[top,high,1.12],[bottom,low,.8]]){
+   quad([vertex(u,y1,-1),vertex(v,y2,-1),vertex(v,y2,1),vertex(u,y1,1)],accent,shade,cardboard);
+  }
+ }
+ for(const [u,low,high] of [profile[0],profile.at(-1)]){
+  quad([vertex(u,low,-1),vertex(u,high,-1),vertex(u,high,1),vertex(u,low,1)],color,.98,cardboard);
+ }
+ // Printed panel and folded kraft corner guards on both broad faces.
+ for(const sign of [-1,1]){
+  const face=(u,v,layer=1.025)=>vertex(u,v,sign*layer);
+  const print=(l,r,lo,hi,tint,layer)=>quad([face(l,lo,layer),face(r,lo,layer),face(r,hi,layer),face(l,hi,layer)],tint,1);
+  print(-.235,-.218,.08,.94,'af905f');
+  print(-.18,.215,.60,.71,'333337');
+  print(-.16,-.10,.623,.687,'d3ad53',1.05);
+  print(-.08,.19,.66,.672,'efe0bb',1.05);
+  print(-.08,.08,.63,.64,'efe0bb',1.05);
+  print(-.18,.215,.577,.585,'514239');
+  for(const edge of [-1,1]){
+   quad([face(edge*.49,.29),face(edge*.39,.16),face(edge*.38,.35),face(edge*.49,.42)],accent,1.1,cardboard);
+  }
+ }
+ // Lapped flap, fold lines, stock sticker and barcode on the aisle-facing edge.
+ function spine(y,t){
+  const v=vertex(.5,y,t);
+  v[0]+=side*.002;
+  return v;
+ }
+ function mark(low,high,l,r,tint){
+  quad([spine(low,l),spine(low,r),spine(high,r),spine(high,l)],tint,1);
+ }
+ mark(.24,.69,-.95,-.76,'816746');
+ for(const y of [.34,.68])mark(y,y+.006,-.72,.98,'977a53');
+ mark(.43,.49,-.70,.77,p.sticker);
+ mark(.53,.61,-.74,.80,'f1eadb');
+ for(let j=0;j<7;j++){
+  const y=.538+j*.008;
+  const corners=[spine(y,-.55),spine(y,.49),spine(y+.0025,.49),spine(y+.0025,-.55)];
+  for(const c of corners)c[0]+=side*.001;
+  quad(corners,'383838',1);
+ }
 }
 function pistonStock(box,b,base,side,cardboard){
  const cols=5,rows=3,w=(b.w-.13)/rows,d=(b.d-.13)/cols,h=.095;
