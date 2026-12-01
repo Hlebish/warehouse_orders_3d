@@ -429,6 +429,12 @@ function build(){
   }
  }
  if(targetAisle)WarehouseShelves.drawBayFrame(box,selected,targetAisle.x,RACK_WIDTH);
+ else if(!editing && hits.length>1){
+  for(const cell of hits){
+   const aisle=streets.find(street=>street.id===cell.street);
+   WarehouseShelves.drawBayFrame(box,cell,aisle.x,RACK_WIDTH);
+  }
+ }
  count=vertices.length/VERTEX_SIZE;
  if(gl){
   if(!contextLost){
@@ -672,6 +678,12 @@ function refreshSearchMatches(query){
  hits=matches.map(match=>match.cell);
  renderMatches(new Map(matches.map(match=>[match.cell,match.line])));
 }
+let chosenMatch=null;
+function chooseMatch(cell){
+ chosenMatch=cell;
+ resultsExpanded=false;
+ select(cell);
+}
 function renderMatches(lines){
  const result=$('results'),fragment=document.createDocumentFragment();
  result.classList.toggle('with-details',!!lines&&hits.length>1);
@@ -681,7 +693,7 @@ function renderMatches(lines){
   if(line){
    const detail=document.createElement('span');detail.className='match-line';detail.textContent=line;b.append(detail);
   }
-  b.onclick=()=>{resultsExpanded=false;if(c===selected){updateSearchChooser();invalidate();}else select(c);$('toggle-results').focus();};
+  b.onclick=()=>{chooseMatch(c);$('toggle-results').focus();};
   fragment.append(b);
  }
  result.replaceChildren(fragment);
@@ -691,7 +703,7 @@ function updateSearchChooser(){
  $('result-panel').hidden=!lastQuery||(!multiple&&!!selected);
  $('results').hidden=!multiple||!resultsExpanded;
  $('toggle-results').hidden=!multiple;
- $('toggle-results').textContent=multiple?(selected?.id||'Адреса')+' · '+hits.length+(resultsExpanded?' ▴':' ▾'):'';
+ $('toggle-results').textContent=multiple?(selected?.id||'Выберите адрес')+' · '+hits.length+(resultsExpanded?' ▴':' ▾'):'';
  $('toggle-results').setAttribute('aria-expanded',String(multiple&&resultsExpanded));
  $('result-count').hidden=multiple;
  $('result-count').textContent='Поиск';
@@ -715,7 +727,10 @@ function refreshInventory(data,ready){
  if(!inventoryChanged)return;
  if(lastQuery){
   if(linkedOrder){hits=linkedHits();renderMatches();}else refreshSearchMatches(lastQuery);
-  if((selected&&!hits.includes(selected))||(!selected&&hits.length)){clearRoute(false);selected=hits[0]||null;}
+  if(!hits.includes(chosenMatch))chosenMatch=null;
+  const next=chosenMatch||(hits.length===1?hits[0]:null);
+  if(next!==selected){clearRoute(false);selected=next;}
+  if(!selected&&hits.length>1&&(previous||oldHits.length<2))resultsExpanded=true;
   
   $('message').textContent=ready?(hits.length?'Найдено: '+hits.length:linkedOrder?'Артикул не найден в текущих остатках. Проверьте адрес в заказе.':'Совпадений нет.'):'Для поиска товара необходимо подключение.';
  }
@@ -725,7 +740,7 @@ function refreshInventory(data,ready){
  updateNavigationMarkers();updateActions();
 }
 window.WarehouseInventory={refresh:refreshInventory};
-function runSearch(q){if(editing){const c=cells.find(c=>c.id===WarehouseLayout.normalizeAddress(q));if(c){pickEdit(c,true);$('edit-focus').onclick();}else $('edit-status').textContent='Введите существующий адрес ячейки, например S3-K-7.';return;}linkedOrder=null;resultsExpanded=true;clearRoute(false);lastQuery=q.trim().slice(0,120);refreshSearchMatches(lastQuery);if(!hits.length){selected=null;renderCellDetail();$('message').textContent=/^[SС]\s*[1-5][\s,;–—-]*[A-ZАВСЕНК]/iu.test(lastQuery)?'Такой ячейки нет на карте.':inventoryReady?'Совпадений нет.':'Для поиска товара войдите через Google.';build();updateNavigationMarkers();updateActions();return;}$('message').textContent='Найдено: '+hits.length+'. Выберите действие.';select(hits[0]);}
+function runSearch(q){if(editing){const c=cells.find(c=>c.id===WarehouseLayout.normalizeAddress(q));if(c){pickEdit(c,true);$('edit-focus').onclick();}else $('edit-status').textContent='Введите существующий адрес ячейки, например S3-K-7.';return;}chosenMatch=null;linkedOrder=null;resultsExpanded=true;clearRoute(false);lastQuery=q.trim().slice(0,120);refreshSearchMatches(lastQuery);if(!hits.length){selected=null;renderCellDetail();$('message').textContent=/^[SС]\s*[1-5][\s,;–—-]*[A-ZАВСЕНК]/iu.test(lastQuery)?'Такой ячейки нет на карте.':inventoryReady?'Совпадений нет.':'Для поиска товара войдите через Google.';build();updateNavigationMarkers();updateActions();return;}$('message').textContent='Найдено: '+hits.length+'. Выберите действие.';select(hits.length===1?hits[0]:null);}
 function hasStreetOrigin(){return !!origin&&streets.some(s=>s.id===origin.id);}
 function updateActions(){
  updateShelfEditor();
@@ -802,7 +817,7 @@ document.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.altKey||e
  if(e.key!=='Escape'||e.target.closest?.('textarea,select'))return;
  if(resultsExpanded&&hits.length>1&&document.activeElement!==$('search')){e.preventDefault();resultsExpanded=false;updateSearchChooser();$('toggle-results').focus();invalidate();return;}if(document.activeElement===$('search'))releaseSearchFocus();else if(selected||lastQuery||routePath.length){e.preventDefault();clearSelection();}});
 $('search-form').onsubmit=e=>{e.preventDefault();releaseSearchFocus();if(!$('search').value.trim()){clearSelection();return;}runSearch($('search').value);};$('overview').onclick=()=>overview();$('top').onclick=()=>overview(true);function zoom(f){stopFlight();cam.distance=clamp(cam.distance*f,2.8,Math.max(100,wideStreetPose({x:12.4,z:3}).distance*1.25));invalidate();}$('plus').onclick=()=>zoom(.8);$('minus').onclick=()=>zoom(1.25);
-function rayPick(x,y){const rect=canvas.getBoundingClientRect();let nx=2*(x-rect.left)/rect.width-1,ny=1-2*(y-rect.top)/rect.height;const dir=norm(add(add(basis.forward,mul(basis.right,nx*basis.aspect/basis.zoom)),mul(basis.up,ny/basis.zoom)));let best=Infinity,hit=null;for(const c of cells){let lo=0,hi=Infinity;for(let i=0;i<3;i++){let center=[c.x,c.y,c.z][i],size=[c.w,c.h,c.d][i]/2,origin=basis.eye[i];if(Math.abs(dir[i])<1e-8){if(origin<center-size||origin>center+size){hi=-1;break;}continue;}let a=(center-size-origin)/dir[i],b=(center+size-origin)/dir[i];lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));}if(lo<=hi&&lo<best){best=lo;hit=c;}}if(editing){if(hit)pickEdit(hit);else setEditSelection([]);return;}if(hit){hits=[];lastQuery='';linkedOrder=null;$('search').value='';updateSearchReset();$('results').hidden=true;$('message').textContent='Выбрано на модели.';select(hit);}else if(selected||lastQuery||routePath.length)clearSelection();}
+function rayPick(x,y){const rect=canvas.getBoundingClientRect();let nx=2*(x-rect.left)/rect.width-1,ny=1-2*(y-rect.top)/rect.height;const dir=norm(add(add(basis.forward,mul(basis.right,nx*basis.aspect/basis.zoom)),mul(basis.up,ny/basis.zoom)));let best=Infinity,hit=null;for(const c of cells){let lo=0,hi=Infinity;for(let i=0;i<3;i++){let center=[c.x,c.y,c.z][i],size=[c.w,c.h,c.d][i]/2,origin=basis.eye[i];if(Math.abs(dir[i])<1e-8){if(origin<center-size||origin>center+size){hi=-1;break;}continue;}let a=(center-size-origin)/dir[i],b=(center+size-origin)/dir[i];lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));}if(lo<=hi&&lo<best){best=lo;hit=c;}}if(editing){if(hit)pickEdit(hit);else setEditSelection([]);return;}if(hit&&hits.length>1&&hits.includes(hit)){chooseMatch(hit);return;}if(hit){hits=[];lastQuery='';linkedOrder=null;$('search').value='';updateSearchReset();$('results').hidden=true;$('message').textContent='Выбрано на модели.';select(hit);}else if(selected||lastQuery||routePath.length)clearSelection();}
 // Pan in the camera's viewing plane, including world height when tilted.
 function pan(dx,dy){
  const scale=2*cam.distance*Math.tan(cam.fov*Math.PI/360)/Math.max(1,canvas.clientHeight);
@@ -903,9 +918,9 @@ $('walk-speed').value=String(walkSpeed);$('walk-speed').onchange=e=>setWalkSpeed
 $('route-origin').onchange=e=>{const point=points.find(p=>p.id===e.target.value&&streets.some(s=>s.id===p.id));if(point)choosePoint(point);else{clearRoute(false);origin=null;build();updateNavigationMarkers();updateActions();}};
 const incoming=mapLinkQuery(location.search);
 if(incoming.addresses.length||incoming.article){
- linkedOrder=incoming;resultsExpanded=false;lastQuery=incoming.article||incoming.addresses[0].id;$('search').value=lastQuery;
+ linkedOrder=incoming;resultsExpanded=true;lastQuery=incoming.article||incoming.addresses[0].id;$('search').value=lastQuery;
  hits=linkedHits();renderMatches();
- if(hits.length){selected=hits[0];renderCellDetail();$('message').textContent='Из заказа · '+hits.length+' адрес(а)';}
+ if(hits.length){selected=hits.length===1?hits[0]:null;renderCellDetail();$('message').textContent='Из заказа · '+hits.length+' адрес(а)';}
  else{$('message').textContent='После подключения к Warehouse Map проверим точный артикул.';}
 }
 updateSearchReset();build();updateNavigationMarkers();updateActions();

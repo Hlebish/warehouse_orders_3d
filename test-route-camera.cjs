@@ -50,7 +50,7 @@ function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1){
  assert(api,'application must initialize successfully');
  const tick=value=>{now=value;api.frame(now);};
  tick(0);
- return {api,layout:context.WarehouseLayout,element,uniforms,tick,get now(){return now;},
+ return {api,inventory:context.WarehouseInventory,shelves:context.WarehouseShelves,layout:context.WarehouseLayout,element,uniforms,tick,get now(){return now;},
   complete(){const step=api.state.animation;assert(step,'expected active animation');tick(step.start+step.duration+0.01);}
  };
 }
@@ -191,4 +191,37 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
   app.complete();
   near(app.api.cam.distance,wide,'single tap restores overview');
  }
+}
+
+
+{
+ const app=fixture(390,720,false,'?article=APBM2802&cell=S1-A-1&cell=S2-A-2');
+ const ids=['S1-A-1','S2-A-2'];
+ const inventory={S1:{A:{1:'APBM2802 — Крыло'}},S2:{A:{2:'APBM2802 — Крыло'}}};
+ const frames=[];
+ const draw=app.shelves.drawBayFrame;
+ app.shelves.drawBayFrame=(box,cell,...rest)=>{frames.push(cell.id);draw(box,cell,...rest);};
+ function checkChooser(){
+  assert.equal(app.api.state.selected,null);
+  assert.equal(app.element('results').hidden,false);
+  assert.deepEqual(app.element('results').children.map(button=>button.dataset.cellId),ids);
+  assert.equal(app.element('route-cell').disabled,true);
+ }
+ checkChooser();
+ app.inventory.refresh(inventory,true);
+ checkChooser();
+ assert.deepEqual(frames,ids);
+ app.element('results').children[1].onclick();
+ assert.equal(app.api.state.selected.id,ids[1]);
+ assert.equal(app.element('route-cell').disabled,false);
+ const refreshed={...inventory,S3:{A:{1:'OTHER123 — Фара'}}};
+ app.inventory.refresh(refreshed,true);
+ assert.equal(app.api.state.selected.id,ids[1]);
+ app.element('search').value='APBM2802';
+ app.element('search-form').onsubmit({preventDefault(){}});
+ checkChooser();
+ app.inventory.refresh({S1:inventory.S1},true);
+ assert.equal(app.api.state.selected.id,ids[0]);
+ app.inventory.refresh(inventory,true);
+ checkChooser();
 }
