@@ -121,7 +121,7 @@ function navigation(streets){
   if(!origin||!aisle)return [];
   const result=[];
   function push(x,z){if(!result.length||result[result.length-1].x!==x||result[result.length-1].z!==z)result.push({x,z});}
-  push(origin.x,origin.z);push(origin.x,3);push(aisle.x,3);push(aisle.x,cell.z);
+  push(origin.x,origin.z);if(origin.x!==aisle.x){push(origin.x,3);push(aisle.x,3);}push(aisle.x,cell.z);
   return result;
  }
  return {points,route};
@@ -173,6 +173,43 @@ function mapLinkQuery(query){
  const params=new URLSearchParams(query),article=(params.get('article')||'').trim().slice(0,120);
  const addresses=[...new Set(params.getAll('cell').map(normalizeAddress).filter(Boolean))].map(id=>cells.find(c=>c.id===id)).filter(Boolean);
  return {article,addresses};
+}
+
+// Only real physical addresses are accepted. A target may have several
+// candidate cells; the closest reachable one is selected, without claiming
+// that inventory at that address is sufficient for the requested quantity.
+function parsePickTargets(search){
+ const params=new URLSearchParams(search),targets=[],missing=[];
+ for(const raw of params.getAll('pick').slice(0,60)){
+  try{
+   const [article,quantity,addresses]=JSON.parse(raw);
+   if(typeof article!=='string'||!article.trim()||article.length>120||!Number.isFinite(quantity)||quantity<=0||!Array.isArray(addresses))continue;
+   const valid=[...new Set(addresses.map(normalizeAddress))].map(id=>cells.find(c=>c.id===id)).filter(Boolean);
+   const target={id:targets.length+missing.length,article,quantity,cells:valid};
+   (valid.length?targets:missing).push(target);
+  }catch{}
+ }
+ return {targets,missing};
+}
+function planPickTour(targets,origin,route){
+ if(!origin)return [];
+ const remaining=[...targets],stops=[];
+ let point=origin;
+ while(remaining.length){
+  let best=null;
+  for(const item of remaining)for(const cell of item.cells){
+   const path=route(point,cell),distance=routeDistance(path);
+   if(!path.length)continue;
+   if(!best||distance<best.distance)best={cell,path,distance};
+  }
+  if(!best)break;
+  const items=remaining.filter(item=>item.cells.some(c=>c.id===best.cell.id));
+  stops.push({...best,items});
+  for(let i=remaining.length-1;i>=0;i--)if(items.includes(remaining[i]))remaining.splice(i,1);
+  const last=best.path.at(-1);
+  point={id:best.cell.street,name:best.cell.id,x:last.x,z:last.z};
+ }
+ return stops;
 }
 
 // North stays up while a shallow tilt reveals the fronts of the racks.
@@ -260,5 +297,5 @@ function gpsPlan(path,cell,aspect,halfFov){
 }
 function gpsSample(s,u){u=Math.max(0,Math.min(1,u));const p=u===0?s.from:u===1?s.to:{x:s.from.x+(s.to.x-s.from.x)*u,z:s.from.z+(s.to.z-s.from.z)*u};return {...p,angle:Math.atan2(s.to.x-s.from.x,-(s.to.z-s.from.z))*180/Math.PI};}
 function routeDistance(path){return path.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-path[i].x,p.z-path[i].z),0);}
-const layout={gpsPlan,gpsSample,unmappedS1E,unmappedLongE,unmappedAddresses,inventoryLines,cellTone,routeDistance,cellFocusPose,arrivalPose,linkedCellMatches,articlePopupPosition,cells,racks,streets,search,searchDetails,cellArticles,normalizeAddress,applyInventory,walkingPlan,streetOverviewPose,exactArticleMatches,mapLinkQuery,STREET_SPACING,RACK_WIDTH,RACK_OFFSET,AISLE_WIDTH,...navigation(streets),sections:rackSections(cells,racks)}; if(typeof module!=='undefined')module.exports=layout;else root.WarehouseLayout=layout;
+const layout={parsePickTargets,planPickTour,gpsPlan,gpsSample,unmappedS1E,unmappedLongE,unmappedAddresses,inventoryLines,cellTone,routeDistance,cellFocusPose,arrivalPose,linkedCellMatches,articlePopupPosition,cells,racks,streets,search,searchDetails,cellArticles,normalizeAddress,applyInventory,walkingPlan,streetOverviewPose,exactArticleMatches,mapLinkQuery,STREET_SPACING,RACK_WIDTH,RACK_OFFSET,AISLE_WIDTH,...navigation(streets),sections:rackSections(cells,racks)}; if(typeof module!=='undefined')module.exports=layout;else root.WarehouseLayout=layout;
 })(globalThis);

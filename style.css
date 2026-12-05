@@ -159,3 +159,13 @@ main.map-shell{width:100%;max-width:none;height:100vh;height:100dvh;min-height:0
 #gl:focus-visible{outline-offset:-3px}
 @media(max-height:480px){.map-shell #route-overlay{max-height:calc(100% - 45px);overflow:auto;overscroll-behavior:contain}}
 @media(orientation:landscape){main.map-shell{padding-left:max(5px,env(safe-area-inset-left));padding-right:max(5px,env(safe-area-inset-right))}}
+
+
+#pick-tour{position:absolute;top:10px;left:10px;z-index:5;width:min(280px,calc(100% - 20px));max-height:42%;overflow:auto;padding:10px;display:grid;gap:7px;border-radius:12px;background:#102030ee;border:1px solid #527184;box-shadow:0 4px 18px #0006;pointer-events:auto}
+#pick-tour[hidden]{display:none!important}#pick-tour .pick-tour-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#pick-tour-title{font-size:13px;color:#b4e77d;overflow-wrap:anywhere}
+#pick-tour-exit{padding:3px 9px;min-height:30px;font-size:18px}
+#pick-tour-items{display:grid;gap:3px;font-size:13px;overflow-wrap:anywhere}
+#pick-tour-note{font-size:11px;color:#b6c6d3;line-height:1.35}
+#pick-tour-next{min-height:40px;font-size:13px;font-weight:700}
+@media(max-width:760px){#pick-tour{width:min(230px,calc(100% - 80px));padding:8px;top:6px;left:8px}}

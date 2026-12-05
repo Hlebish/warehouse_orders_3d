@@ -192,3 +192,20 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
   near(app.api.cam.distance,wide,'single tap restores overview');
  }
 }
+
+{
+ const params=new URLSearchParams();
+ params.append('pick',JSON.stringify(['A1',2,['S1-A-2','S5-A-1']]));
+ params.append('pick',JSON.stringify(['B2',3,['S1-A-1']]));
+ const app=fixture(390,720,false,'?'+params.toString());
+ assert.equal(app.api.state.selected.id,'S1-A-2');
+ assert.match(app.element('pick-tour-title').textContent,/0\/2/);
+ app.api.flyRoute();assert.equal(app.api.state.walkView,false);
+ for(let i=0;i<10&&app.api.state.walking;i++)app.complete();
+ assert.equal(app.api.state.routeArrived,true);
+ app.element('pick-tour-next').onclick();
+ assert.equal(app.api.state.selected.id,'S1-A-1');assert.equal(app.api.state.origin.name,'S1-A-2');
+ app.element('pick-tour-next').onclick();
+ assert.equal(app.api.state.selected,null);assert.match(app.element('pick-tour-title').textContent,/2\/2/);
+ console.log('OK: multi-stop 3D picking GPS and progression');
+}

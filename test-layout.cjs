@@ -181,3 +181,19 @@ for(const cell of cells)for(const aspect of [.38,.545,1,2]){
  assert.deepEqual(layout.exactArticleMatches('AB10'),[]);
  layout.applyInventory(null);
 }
+
+{
+ const {parsePickTargets,planPickTour,route,points,routeDistance}=require('./layout.js');
+ const params=new URLSearchParams();
+ for(const target of [['A',2,['S1-A-2','S5-A-1']],['B',1,['S1-A-2']],['C',1,['S1-A-1']],['D',3,['S9-X-1']]])params.append('pick',JSON.stringify(target));
+ const {targets,missing}=parsePickTargets(params.toString());
+ assert.equal(targets.length,3);assert.equal(missing.length,1);
+ const start=points.find(p=>p.id==='S1'),plan=planPickTour(targets,start,route);
+ assert.deepEqual(plan.map(stop=>stop.cell.id),['S1-A-2','S1-A-1']);
+ assert.deepEqual(plan[0].items.map(item=>item.article),['A','B']);
+ assert.equal(plan[1].path.length,2);
+ assert.equal(plan[1].distance,Math.abs(plan[1].cell.z-plan[0].cell.z));
+ assert.equal(plan.reduce((sum,stop)=>sum+stop.items.length,0),targets.length);
+ assert.equal(plan[0].distance,routeDistance(plan[0].path));
+ console.log('OK: picking tour nearest alternate, grouped cell, direct same-aisle leg, invalid address');
+}
