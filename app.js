@@ -448,14 +448,16 @@ const landmarkLabels=[
 for(const m of landmarkLabels){m.el.classList.add('landmark-tag');m.el.hidden=true;}
 function renderCellDetail(){
  const panel=$('cell-articles'),list=$('article-fallback');
+ if(detailCellId!==selected?.id){detailCellId=selected?.id||null;articlesExpanded=false;cardCollapsed=false;}
  panel.hidden=editing||!selected;
- if(panel.hidden){list.textContent='';return;}
- const articles=inventoryReady?cellArticles(selected.items):[],rows=articles.slice();
+ if(panel.hidden){list.textContent='';articleCount=0;return;}
+ const articles=inventoryReady?cellArticles(selected.items):[],rows=articles.slice();articleCount=articles.length;
  if(!rows.length)rows.push(!inventoryReady?'Войдите через Google, чтобы увидеть товары.':selected.items.length?'Нет распознанных артикулов':'Ячейка пустая');
  $('article-cell-address').textContent='Ячейка '+selected.id;
  const aisle=streets.find(s=>s.id===selected.street),start=selected.levelStart+1,end=start+selected.levelSpan-1;
- $('cell-location').textContent='Улица '+selected.street+' · Секция '+selected.n+' · Уровень '+(start===end?start:start+'–'+end)+' снизу · '+(selected.x<aisle.x?'Слева':'Справа')+' на схеме';
+ $('cell-location').textContent='Улица '+selected.street+' · Секция '+selected.n+' · Уровень '+(start===end?start:start+'–'+end)+' снизу · '+(selected.x<aisle.x?'слева':'справа');
  list.textContent=rows.join('\n');
+ list.hidden=!articlesExpanded;
 }
 function tag(text,point){const el=document.createElement(point?'button':'span');el.className=point?'tag scene-pin':'tag';el.textContent=text;if(point){el.type='button';el.setAttribute('aria-label','Перейти к точке '+point.name);el.setAttribute('aria-pressed',String(point.id===origin?.id));el.dataset.pointId=point.id;el.onclick=e=>{if(e.detail===0)choosePoint(point);};}labels.appendChild(el);return el;}
 function project(pos,width,height){
@@ -598,7 +600,7 @@ function startWalkStep(step){
   walkView=false;
   move(step.pose,step.duration/(step.segment?walkSpeed:1));
   if(step.segment){animation.phase='walk';animation.baseDuration=step.duration;animation.reducedMotion=animation.duration===1;animation.linear=true;animation.gpsSegment=step.segment;gpsPoint=WarehouseLayout.gpsSample(step.segment,0);}
-  $('route-caption').textContent='Путь по схеме · '+selected.id;
+  $('route-caption').textContent='Путь к '+selected.id;
   return;
  }
  walkView=step.phase!=='approach';
@@ -616,28 +618,30 @@ function overview(top=false){stopFlight();walkView=false;const fit=wideStreetPos
 function clearRoute(rebuild=true){stopFlight();routePath=[];gpsPoint=null;gpsDone=0;gpsTotal=0;routeArrived=false;routeStep=0;routeSteps=0;if(rebuild)build();updateNavigationMarkers();updateActions();}
 let inventoryReady=false,lastQuery='',linkedOrder=null,resultsExpanded=true,lastClearedCell=null;
 let pickTour=null;
-let routeView='gps',gestureMode='pan',recentQueries=[];
+let routeView='gps',gestureMode='orbit',recentQueries=[],originExpanded=true,cardCollapsed=false,articlesExpanded=false,detailCellId=null,articleCount=0;
 try{
  routeView=localStorage.getItem('warehouse3d.routeView')==='walk'?'walk':'gps';
- gestureMode=localStorage.getItem('warehouse3d.gestureMode')==='orbit'?'orbit':'pan';
+ gestureMode=localStorage.getItem('warehouse3d.gestureMode.v87')==='pan'?'pan':'orbit';
  const saved=JSON.parse(localStorage.getItem('warehouse3d.recent')||'[]');
  if(Array.isArray(saved))recentQueries=saved.filter(q=>typeof q==='string'&&q.length>0&&q.length<=120).slice(0,6);
 }catch{}
 function persist(key,value){try{localStorage.setItem('warehouse3d.'+key,value);}catch{}}
-function showGuide(open){$('welcome-guide').hidden=!open;$('help-toggle').setAttribute('aria-expanded',String(open));if(!open)persist('guideSeen','1');}
+function showGuide(open){if(open){showSettings(false);toggleRecent(false);} $('welcome-guide').hidden=!open;$('help-toggle').setAttribute('aria-expanded',String(open));}
 $('help-toggle').onclick=()=>showGuide($('welcome-guide').hidden);
 $('close-guide').onclick=()=>showGuide(false);
-function showSettings(open){$('map-settings').hidden=!open;$('settings-toggle').setAttribute('aria-expanded',String(open));}
-$('settings-toggle').onclick=()=>showSettings($('map-settings').hidden);
+function showSettings(open){if(open){showGuide(false);toggleRecent(false);} $('map-settings').hidden=!open;$('settings-toggle').setAttribute('aria-expanded',String(open));}
+$('settings-toggle').onclick=()=>showSettings($('map-settings').hidden);$('close-settings').onclick=()=>showSettings(false);
 $('route-view').value=routeView;
 $('route-view').onchange=e=>{routeView=e.target.value==='walk'?'walk':'gps';persist('routeView',routeView);};
 $('gesture-mode').value=gestureMode;
-$('gesture-mode').onchange=e=>{gestureMode=e.target.value==='orbit'?'orbit':'pan';persist('gestureMode',gestureMode);};
-function toggleRecent(open){$('recent-list').hidden=!open;$('recent-toggle').setAttribute('aria-expanded',String(open));$('recent-toggle').textContent='Недавние поиски '+(open?'▴':'▾');}
+$('gesture-mode').onchange=e=>{gestureMode=e.target.value==='orbit'?'orbit':'pan';persist('gestureMode.v87',gestureMode);};
+function toggleRecent(open){if(open){showGuide(false);showSettings(false);} $('recent-panel').hidden=!open;$('recent-list').hidden=!open;$('recent-toggle').setAttribute('aria-expanded',String(open));}
 function renderRecent(){
- $('recent-panel').hidden=!recentQueries.length||editing||!!pickTour;
+ $('recent-toggle').hidden=editing||!!pickTour;
+ if($('recent-toggle').hidden)toggleRecent(false);
  const list=$('recent-list');list.replaceChildren();
  for(const query of recentQueries){const b=document.createElement('button');b.type='button';b.textContent=query;b.onclick=()=>{$('search').value=query;updateSearchReset();toggleRecent(false);runSearch(query);};list.append(b);}
+ if(!recentQueries.length){const empty=document.createElement('div');empty.textContent='История пока пуста.';list.append(empty);}
  if(recentQueries.length){const clear=document.createElement('button');clear.type='button';clear.textContent='Очистить историю';clear.onclick=()=>{recentQueries=[];persist('recent','[]');toggleRecent(false);renderRecent();};list.append(clear);}
 }
 function rememberQuery(query){
@@ -645,7 +649,7 @@ function rememberQuery(query){
  recentQueries=[query,...recentQueries.filter(q=>q.toLocaleUpperCase()!==query.toLocaleUpperCase())].slice(0,6);
  persist('recent',JSON.stringify(recentQueries));toggleRecent(false);renderRecent();
 }
-$('recent-toggle').onclick=()=>toggleRecent($('recent-list').hidden);
+$('recent-toggle').onclick=()=>toggleRecent($('recent-panel').hidden);$('close-recent').onclick=()=>toggleRecent(false);
 
 function linkedHits(){return linkedCellMatches(linkedOrder,inventoryReady);}
 function updateShelfEditor(){
@@ -706,7 +710,7 @@ $('edit-lower').onclick=()=>{const ids=shelfEditor.extend(shelfDesign,editIds,-1
 for(const [id,model] of [['edit-shelf','shelf'],['edit-wing','wing'],['edit-hood','hood'],['edit-piston','piston'],['edit-bumper','bumper'],['edit-headlight','headlight'],['edit-headlight-double','headlightDouble'],['edit-wing-repair','wingRepair'],['edit-reset','default']])$(id).onclick=()=>changeShelf(model);
 $('edit-focus').onclick=()=>{if(!selected)return;const pose=cellFocusPose(selected);if(!pose)return;const group=editIds.map(id=>cells.find(c=>c.id===id));if(group.length===2){pose.target=[...pose.target];pose.target[1]=(group[0].y+group[1].y)/2;pose.distance=Math.max(pose.distance,3.6);}stopFlight();move(pose,450);};
 
-function select(c){clearRoute(false);selected=c;renderCellDetail();build();updateNavigationMarkers();updateActions();}
+function select(c){clearRoute(false);selected=c;cardCollapsed=false;renderCellDetail();build();updateNavigationMarkers();updateActions();}
 function refreshSearchMatches(query){
  const matches=searchDetails(query);
  hits=matches.map(match=>match.cell);
@@ -740,6 +744,7 @@ function updateSearchChooser(){
 }
 function focusSelected(){
  if(!selected)return;
+ cardCollapsed=false;updateActions();
  const pose=cellFocusPose(selected);if(!pose)return;
  stopFlight();walkView=false;move(pose,450);
 }
@@ -814,11 +819,26 @@ $('pick-tour-next').onclick=finishPickStop;
 $('pick-tour-exit').onclick=exitPickTour;
 function updateActions(){
  updateShelfEditor();updatePickPanel();
- $('recent-panel').hidden=!recentQueries.length||editing||!!pickTour;
+ $('recent-toggle').hidden=editing||!!pickTour;if($('recent-toggle').hidden)toggleRecent(false);
  $('route-origin').value=hasStreetOrigin()?origin.id:'';$('route-origin').disabled=walking;
  for(const street of streets){const b=$('street-'+street.id);b.setAttribute('aria-pressed',String(hasStreetOrigin()&&origin.id===street.id));b.disabled=walking;}
  $('location-step').hidden=!(selected||pickTour?.remaining.length)||walking;
- $('origin-label').textContent=hasStreetOrigin()?'Начальная улица: '+origin.id:'2. На какой улице вы находитесь?';
+ $('origin-label').textContent=hasStreetOrigin()?'Откуда: '+origin.id+' · изменить ▾':'Откуда идём? Выберите улицу';
+ $('origin-label').setAttribute('aria-expanded',String(originExpanded||!hasStreetOrigin()));
+ $('street-buttons').hidden=hasStreetOrigin()&&!originExpanded;
+ $('article-toggle').hidden=!selected||walking;
+ $('article-toggle').textContent=inventoryReady?'Товары ('+articleCount+')'+(articlesExpanded?' ▴':' ▾'):'Товары '+(articlesExpanded?'▴':'▾');
+ $('article-toggle').setAttribute('aria-expanded',String(articlesExpanded));
+ $('article-fallback').hidden=!articlesExpanded||walking;
+ $('cell-articles').hidden=!selected||editing||walking;
+ $('collapse-card').hidden=!selected&&!pickTour;
+ $('collapse-card').textContent=cardCollapsed?'⌃':'⌄';
+ $('collapse-card').setAttribute('aria-expanded',String(!cardCollapsed));
+ $('collapse-card').setAttribute('aria-label',cardCollapsed?'Развернуть карточку':'Свернуть карточку');
+ $('route-content').hidden=cardCollapsed||(!selected&&!pickTour&&!lastClearedCell);
+ $('navigation-dock').dataset.state=selected?'selected':pickTour?'tour':'idle';
+ $('navigation-dock').dataset.collapsed=String(cardCollapsed);
+
  $('route-view').disabled=walking;
  $('reset-cell').hidden=!selected||!!pickTour||walking;
  $('route-cell').hidden=!selected;
@@ -829,17 +849,17 @@ function updateActions(){
  $('restore-cell').hidden=!!selected||!lastClearedCell||!!lastQuery||!!pickTour;
  $('restore-cell').textContent=lastClearedCell?'↶ '+lastClearedCell:'';
  $('restore-cell').setAttribute('aria-label','Вернуть выделение '+(lastClearedCell||''));
- $('focus-cell').hidden=!selected;
+ $('focus-cell').hidden=!selected||walking;
  $('focus-cell').disabled=walking;
  $('route-cell').disabled=!walking&&(!selected||!hasStreetOrigin());
- $('route-cell').textContent=walking?'■ Остановить маршрут':'Проложить маршрут';
+ $('route-cell').textContent=walking?'■ Остановить маршрут':routeArrived?'Показать путь ещё раз':'Проложить маршрут';
  $('pause-route').hidden=!walking;
  $('pause-route').textContent=pausedAt===null?'Пауза':'Продолжить';
- $('clear-route').hidden=!routePath.length;
+ $('clear-route').hidden=!routePath.length||walking;
  const distance=selected&&hasStreetOrigin()?routeDistance(route(origin,selected)):0;
  $('route-distance').hidden=!(selected&&hasStreetOrigin());if(!walking||gpsDone===0&&!animation?.gpsSegment)$('route-distance').textContent=routeArrived?'Маршрут показан':'≈ '+Math.round(distance)+' м по схеме';
  $('route-progress').hidden=!walking;if(!walking)$('route-progress').value=routeArrived?100:0;
- if(!walking)$('route-caption').textContent=routeArrived&&selected?'Место забора · '+selected.id:!selected?(pickTour?.remaining.length?'Выберите начальную улицу для сборки':hits.length>1?'1. Выберите нужную ячейку из списка':pickTour?'Маршрут сборки завершён':'1. Найдите товар или выберите ячейку на карте'):!hasStreetOrigin()?'Найдена ячейка '+selected.id:'3. Маршрут: '+origin.name+' → '+selected.id;
+ if(!walking)$('route-caption').textContent=routeArrived&&selected?'Место забора · '+selected.id:!selected?(pickTour?.remaining.length?'Выберите улицу':hits.length>1?'Выберите ячейку из списка':pickTour?'Сборка завершена':'Найдите товар или коснитесь ячейки'): 'Ячейка '+selected.id;
 }
 function wideStreetPose(p){const rect=canvas.getBoundingClientRect();const w=rect.width||canvas.clientWidth||window.innerWidth||380,h=rect.height||canvas.clientHeight||window.innerHeight||640;return streetOverviewPose(p,Math.max(.25,w/Math.max(1,h)),HALF_FOV);}
 function navigationDistance(width,height){const aspect=Math.max(.25,canvas.clientWidth/Math.max(1,canvas.clientHeight));return Math.max(height,width/aspect)/(2*Math.tan(HALF_FOV));}
@@ -854,12 +874,12 @@ function finishRoute(){
  const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
  const pose=WarehouseLayout.arrivalPose(selected,aspect);
  move(pose,850);
- if(pickTour)$('pick-tour-next').scrollIntoView?.({block:'nearest'});
 }
 function flyRoute(){
  if(editing)return;
  if(walking){stopFlight();return;}
  if(!selected)return;
+ cardCollapsed=false;
  if(!hasStreetOrigin()){$('route-caption').textContent='Сначала выберите свою улицу S1–S5';$('street-S1').focus();return;}
  stopFlight();routePath=route(origin,selected);
  let plan;
@@ -876,7 +896,7 @@ function flyRoute(){
  $('message').textContent='Маршрут: '+origin.name+' → '+selected.id;
 }
 function updateNavigationMarkers(){for(const m of markers)m.el.setAttribute('aria-pressed',String(m.point.id===origin?.id));}
-function choosePoint(p){clearRoute(false);walkView=false;origin=p;if(pickTour)replanPickTour();build();updateNavigationMarkers();updateActions();move(wideStreetPose(p),650);$('message').textContent='Точка отправления: '+p.name+'. '+(!hasStreetOrigin()?'Для маршрута выберите S1–S5.':selected?'Можно проложить путь.':'Найдите ячейку.');}
+function choosePoint(p,moveCamera=true){const cameraMove=!moveCamera&&!walking&&!pickTour?animation:null;clearRoute(false);walkView=false;origin=p;originExpanded=!hasStreetOrigin();if(pickTour)replanPickTour();build();updateNavigationMarkers();updateActions();if(moveCamera)move(wideStreetPose(p),650);else if(cameraMove){animation=cameraMove;invalidate();}$('message').textContent='Точка отправления: '+p.name+'. '+(!hasStreetOrigin()?'Для маршрута выберите S1–S5.':selected?'Можно проложить путь.':'Найдите ячейку.');}
 function clearSelection(){if(pickTour&&!editing){exitPickTour();return;}if(editing){setEditSelection([]);$('search').value='';updateSearchReset();return;}if(selected)lastClearedCell=selected.id;resultsExpanded=true;clearRoute(false);selected=null;renderCellDetail();selectionTag.hidden=true;hits=[];lastQuery='';linkedOrder=null;$('results').hidden=true;$('search').value='';updateSearchReset();$('message').textContent='Выделение снято.';build();updateNavigationMarkers();updateActions();}
 function restoreLastCell(){
  if(selected||!lastClearedCell||lastQuery)return;
@@ -972,6 +992,7 @@ stage.addEventListener('pointerdown',releaseSearchFocus,{capture:true});
 stage.addEventListener('pointerdown',e=>{
  const pin=e.target.closest?.('.scene-pin');
  if(e.target!==canvas&&!pin)return;
+ showGuide(false);toggleRecent(false);showSettings(false);
  if(e.pointerType==='mouse'&&e.button!==0&&e.button!==2)return;
  e.preventDefault();
  if(e.pointerType==='mouse')canvas.focus({preventScroll:true});
@@ -1000,8 +1021,11 @@ stage.addEventListener('wheel',e=>{if(e.target!==canvas&&!e.target.closest?.('.s
  const rect=canvas.getBoundingClientRect(),unit=e.deltaMode===1?16:e.deltaMode===2?rect.height:1;
  pinchAt(cam,{x:e.clientX-rect.left,y:e.clientY-rect.top},rect.width,rect.height,Math.exp(clamp(e.deltaY*unit,-600,600)*.001));constrainTouchTarget();invalidate();},{passive:false});
 $('walk-speed').value=String(walkSpeed);$('walk-speed').onchange=e=>setWalkSpeed(e.target.value);
-for(const street of streets)$('street-'+street.id).onclick=()=>{choosePoint(points.find(p=>p.id===street.id));if(selected)$('route-cell').scrollIntoView?.({block:'nearest'});};
-$('route-origin').onchange=e=>{const point=points.find(p=>p.id===e.target.value&&streets.some(s=>s.id===p.id));if(point)choosePoint(point);else{clearRoute(false);origin=null;build();updateNavigationMarkers();updateActions();}};
+for(const street of streets)$('street-'+street.id).onclick=()=>{choosePoint(points.find(p=>p.id===street.id),false);};
+$('origin-label').onclick=()=>{if(!hasStreetOrigin())return;originExpanded=!originExpanded;updateActions();};
+$('article-toggle').onclick=()=>{articlesExpanded=!articlesExpanded;updateActions();};
+$('collapse-card').onclick=()=>{cardCollapsed=!cardCollapsed;updateActions();};
+$('route-origin').onchange=e=>{const point=points.find(p=>p.id===e.target.value&&streets.some(s=>s.id===p.id));if(point)choosePoint(point,false);else{clearRoute(false);origin=null;originExpanded=true;build();updateNavigationMarkers();updateActions();}};
 const incoming=mapLinkQuery(location.search),picking=WarehouseLayout.parsePickTargets(location.search);
 if(picking.targets.length||picking.missing.length){
  pickTour={remaining:picking.targets,total:picking.targets.length,missing:picking.missing,stops:[]};
@@ -1013,9 +1037,7 @@ if(picking.targets.length||picking.missing.length){
  else{$('message').textContent='После подключения к Warehouse Map проверим точный артикул.';}
 }
 updateSearchReset();toggleRecent(false);renderRecent();showSettings(false);
- let guideSeen=false;try{guideSeen=localStorage.getItem('warehouse3d.guideSeen')==='1';}catch{}
- $('welcome-guide').hidden=guideSeen||!!pickTour||!!linkedOrder;
- $('help-toggle').setAttribute('aria-expanded',String(!$('welcome-guide').hidden));
+ showGuide(false);
  build();updateNavigationMarkers();updateActions();
  // Start at the full warehouse without silently assuming an origin.
  Object.assign(cam,wideStreetPose({x:0,z:-.6}));

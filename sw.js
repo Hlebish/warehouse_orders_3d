@@ -3,17 +3,17 @@
 const scope = new URL(self.registration.scope);
 const cachePrefix = `warehouse-orders-3d:${encodeURIComponent(scope.pathname)}:`;
 // Keep the cache version and asset URLs in step with index.html on release.
-const cacheName = `${cachePrefix}v86`;
+const cacheName = `${cachePrefix}v87`;
 const indexURL = new URL('index.html', scope);
 const assetURLs = new Set([
- 'style.css?v=86',
+ 'style.css?v=87',
  'order-return.js?v=59',
  'layout.js?v=85',
  'touch-controls.js?v=86',
  'shelf-models.js?v=84',
  'material-textures.js?v=72',
  'warehouse-lighting.js?v=73',
- 'app.js?v=86',
+ 'app.js?v=87',
  'inventory-sync.js?v=68',
  'design-sync.js?v=59',
 ].map(path => new URL(path, scope).href));

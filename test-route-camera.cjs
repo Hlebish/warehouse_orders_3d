@@ -220,6 +220,7 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
 {
  const app=fixture();
  assert.equal(app.api.state.origin,null);
+ assert.equal(app.element('gesture-mode').value,'orbit');
  assert.equal(app.element('route-cell').hidden,true);
  app.api.runSearch('S3');assert(app.api.state.hits.length>1);
  assert.equal(app.api.state.selected,null);
@@ -227,7 +228,9 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
  app.element('results').children[0].onclick();
  assert(app.api.state.selected);assert.equal(app.element('route-cell').disabled,true);
  app.api.flyRoute();assert.equal(app.api.state.walking,false);
+ const before=Array.from(app.api.cam.target);
  app.element('street-S2').onclick();assert.equal(app.element('route-cell').disabled,false);
+ assert.deepEqual(Array.from(app.api.cam.target),before);assert.equal(app.element('street-buttons').hidden,true);
  assert.equal(app.element('street-S2')['aria-pressed'],'true');
  app.api.flyRoute();
  assert.equal(app.api.state.walkView,false,'GPS is the default for a single cell');
@@ -239,6 +242,13 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
  app.element('reset-cell').onclick();assert.equal(app.api.state.selected,null);
  app.api.runSearch('S3-K-7');assert.equal(app.api.state.selected.id,'S3-K-7');
  assert.match(app.element('cell-location').textContent,/Уровень 5/);
- assert.equal(app.element('recent-panel').hidden,false);
+ assert.equal(app.element('recent-panel').hidden,true);
+ assert.equal(app.element('recent-toggle').hidden,false);
+ app.element('recent-toggle').onclick();assert.equal(app.element('recent-panel').hidden,false);
+ app.element('close-recent').onclick();assert.equal(app.element('recent-panel').hidden,true);
+ assert.equal(app.element('welcome-guide').hidden,true);
+ app.element('article-toggle').onclick();assert.equal(app.element('article-fallback').hidden,false);
+ app.element('collapse-card').onclick();assert.equal(app.element('route-content').hidden,true);
+ app.element('collapse-card').onclick();assert.equal(app.element('route-content').hidden,false);
  console.log('OK: novice workflow, explicit start, ambiguous search, GPS, safe deselection and history');
 }
