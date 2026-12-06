@@ -220,6 +220,9 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
 {
  const app=fixture();
  assert.equal(app.api.state.origin,null);
+ near(app.api.cam.yaw,-1.551,'opening camera faces entrance');
+ near(app.api.cam.pitch,.761,'opening camera is tilted like reference');
+ assert.deepEqual(Array.from(app.api.cam.target),[-4.78,0,2.23]);
  assert.equal(app.element('gesture-mode').value,'orbit');
  assert.equal(app.element('route-cell').hidden,true);
  app.api.runSearch('S3');assert(app.api.state.hits.length>1);

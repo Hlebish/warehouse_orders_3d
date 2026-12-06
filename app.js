@@ -861,6 +861,12 @@ function updateActions(){
  $('route-progress').hidden=!walking;if(!walking)$('route-progress').value=routeArrived?100:0;
  if(!walking)$('route-caption').textContent=routeArrived&&selected?'Место забора · '+selected.id:!selected?(pickTour?.remaining.length?'Выберите улицу':hits.length>1?'Выберите ячейку из списка':pickTour?'Сборка завершена':'Найдите товар или коснитесь ячейки'): 'Ячейка '+selected.id;
 }
+// Entrance-facing initial view: match the reference portrait framing.
+function entryStartupPose(){
+ const rect=canvas.getBoundingClientRect();
+ const aspect=(rect.width||canvas.clientWidth||380)/Math.max(1,rect.height||canvas.clientHeight||640);
+ return {target:[-4.78,0,2.23],yaw:-1.551,pitch:.761,distance:28.72*Math.max(1,.59/Math.max(.25,aspect))};
+}
 function wideStreetPose(p){const rect=canvas.getBoundingClientRect();const w=rect.width||canvas.clientWidth||window.innerWidth||380,h=rect.height||canvas.clientHeight||window.innerHeight||640;return streetOverviewPose(p,Math.max(.25,w/Math.max(1,h)),HALF_FOV);}
 function navigationDistance(width,height){const aspect=Math.max(.25,canvas.clientWidth/Math.max(1,canvas.clientHeight));return Math.max(height,width/aspect)/(2*Math.tan(HALF_FOV));}
 function finishRoute(){
@@ -1039,8 +1045,8 @@ if(picking.targets.length||picking.missing.length){
 updateSearchReset();toggleRecent(false);renderRecent();showSettings(false);
  showGuide(false);
  build();updateNavigationMarkers();updateActions();
- // Start at the full warehouse without silently assuming an origin.
- Object.assign(cam,wideStreetPose({x:0,z:-.6}));
+ // Start facing the entrance, without selecting a route origin.
+ Object.assign(cam,entryStartupPose());
  if(selected&&!pickTour)focusSelected();
 // Idle map does not run a permanent animation loop. Resize and restore wake it.
 if(typeof ResizeObserver==='function')new ResizeObserver(invalidate).observe(stage);
