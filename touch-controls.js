@@ -50,9 +50,9 @@
      mode=p.button===2||p.shift?'mousePan':'orbit';tapAllowed=false;
      // Remove the touch slop from the first delta rather than jumping through it.
      const d=dist(p,b),slop=p.type==='mouse'?2:5,keep=Math.max(0,1-slop/d);
-     emit({kind:mode,dx:(p.x-b.x)*keep,dy:(p.y-b.y)*keep});previous=next;changed=false;return;
+     emit({kind:mode,pointerType:p.type,dx:(p.x-b.x)*keep,dy:(p.y-b.y)*keep});previous=next;changed=false;return;
     }
-    if(changed)emit({kind:mode,dx:p.x-prev.x,dy:p.y-prev.y});
+    if(changed)emit({kind:mode,pointerType:p.type,dx:p.x-prev.x,dy:p.y-prev.y});
     previous=next;changed=false;return;
    }
    tapAllowed=false;

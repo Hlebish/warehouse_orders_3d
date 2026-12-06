@@ -6,7 +6,7 @@ const vm=require('node:vm');
 
 // Run the real application with a minimal browser surface and a controlled clock.
 // Export closure state only in this test's in-memory copy of app.js.
-function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1){
+function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1,routeView='gps'){
  let now=0;
  const elements=new Map(),uniforms=new Map();
  class Element{
@@ -33,7 +33,7 @@ function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1){
  },{get:(object,key)=>key in object?object[key]:(()=>{})});
  element('gl').getContext=type=>type==='webgl'?gl:null;
  const document={hidden:false,activeElement:null,getElementById:element,createElement:()=>new Element(),createDocumentFragment:()=>Object.assign(new Element(),{fragment:true}),addEventListener(){}};
- const storage=new Map([['warehouse3d.origin','S4']]);
+ const storage=new Map([['warehouse3d.origin','S4'],['warehouse3d.routeView',routeView]]);
  const sandbox={console,document,URLSearchParams,performance:{now:()=>now},devicePixelRatio:dpr,location:{search},
   localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
   requestAnimationFrame(){},matchMedia:()=>({matches:reducedMotion}),
@@ -43,7 +43,7 @@ function fixture(width=390,height=720,reducedMotion=false,search='',dpr=1){
  const context=vm.createContext(sandbox);
  for(const file of ['layout.js','shelf-models.js','touch-controls.js','material-textures.js','warehouse-lighting.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),context,{filename:file});
  const source=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
- const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,touch,get state(){return {origin,selected,animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
+ const hook=`globalThis.routeTest={cam,camera,frame,flyRoute,startWalkStep,stopFlight,overview,setWalkSpeed,select,choosePoint,touch,runSearch,clearSelection,rayPick,get state(){return {origin,selected,hits,animation,flight,walking,walkView,gpsDone,gpsTotal,pausedAt,routeArrived};}};`;
  assert.match(source,/\}\)\(\);\s*$/);
  vm.runInContext(source.replace(/\}\)\(\);\s*$/,hook+'})();'),context,{filename:'app.js'});
  const api=context.routeTest;
@@ -68,7 +68,7 @@ function start(app,originId='S1',cellId='S5-A-1'){
 }
 
 for(const [width,height] of [[390,720],[1200,680]]){
- const app=fixture(width,height,false,'',3);
+ const app=fixture(width,height,false,'',3,'walk');
  const canvas=app.element('gl'),overviewPixels=canvas.width*canvas.height;
  const route=start(app),total=app.layout.routeDistance(route);
  assert.equal(app.api.state.animation.phase,'approach');
@@ -161,7 +161,7 @@ console.log('Route camera passed: first person, wide FOV, fixed-eye turns, pause
 
 for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
  const app=fixture(390,720,false,search);
- assert.equal(app.element('route-origin').value,'S1');
+ assert.equal(app.element('route-origin').value,'');
  if(search.includes('cell=')){
   assert.equal(app.api.state.selected.id,'S3-K-7');
   app.api.choosePoint(app.layout.points.find(p=>p.id==='S2'));
@@ -198,6 +198,10 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
  params.append('pick',JSON.stringify(['A1',2,['S1-A-2','S5-A-1']]));
  params.append('pick',JSON.stringify(['B2',3,['S1-A-1']]));
  const app=fixture(390,720,false,'?'+params.toString());
+ assert.equal(app.api.state.selected,null);
+ assert.equal(app.element('location-step').hidden,false);
+ assert.equal(app.element('route-cell').disabled,true);
+ app.element('street-S1').onclick();
  assert.equal(app.api.state.selected.id,'S1-A-2');
  assert.match(app.element('pick-tour-title').textContent,/0\/2/);
  app.api.flyRoute();assert.equal(app.api.state.walkView,false);
@@ -205,7 +209,36 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
  assert.equal(app.api.state.routeArrived,true);
  app.element('pick-tour-next').onclick();
  assert.equal(app.api.state.selected.id,'S1-A-1');assert.equal(app.api.state.origin.name,'S1-A-2');
+ assert.equal(app.api.state.walking,true,'next stop starts automatically');
+ for(let i=0;i<10&&app.api.state.walking;i++)app.complete();
  app.element('pick-tour-next').onclick();
  assert.equal(app.api.state.selected,null);assert.match(app.element('pick-tour-title').textContent,/2\/2/);
  console.log('OK: multi-stop 3D picking GPS and progression');
+}
+
+// A novice never starts with a silently assumed street or ambiguous target.
+{
+ const app=fixture();
+ assert.equal(app.api.state.origin,null);
+ assert.equal(app.element('route-cell').hidden,true);
+ app.api.runSearch('S3');assert(app.api.state.hits.length>1);
+ assert.equal(app.api.state.selected,null);
+ assert.equal(app.element('results').hidden,false);
+ app.element('results').children[0].onclick();
+ assert(app.api.state.selected);assert.equal(app.element('route-cell').disabled,true);
+ app.api.flyRoute();assert.equal(app.api.state.walking,false);
+ app.element('street-S2').onclick();assert.equal(app.element('route-cell').disabled,false);
+ assert.equal(app.element('street-S2')['aria-pressed'],'true');
+ app.api.flyRoute();
+ assert.equal(app.api.state.walkView,false,'GPS is the default for a single cell');
+ for(let i=0;i<20&&app.api.state.walking;i++)app.complete();
+ assert(app.api.state.routeArrived);app.complete();
+ const selected=app.api.state.selected;
+ app.api.rayPick(-10000,-10000);
+ assert.equal(app.api.state.selected,selected,'empty-space tap preserves selection');
+ app.element('reset-cell').onclick();assert.equal(app.api.state.selected,null);
+ app.api.runSearch('S3-K-7');assert.equal(app.api.state.selected.id,'S3-K-7');
+ assert.match(app.element('cell-location').textContent,/Уровень 5/);
+ assert.equal(app.element('recent-panel').hidden,false);
+ console.log('OK: novice workflow, explicit start, ambiguous search, GPS, safe deselection and history');
 }
