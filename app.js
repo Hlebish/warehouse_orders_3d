@@ -614,7 +614,7 @@ function startWalkStep(step){
  }
  $('route-caption').textContent=step.phase==='approach'?'К началу маршрута':step.phase==='descend'?'Переход от первого лица':'К '+selected.id+' · от первого лица';
 }
-function overview(top=false){stopFlight();walkView=false;const fit=wideStreetPose({x:0,z:-.6});move(top?fit:{target:[0,0,-.5],yaw:.24,pitch:.78,distance:Math.max(47,fit.distance)});}
+function overview(top=false){stopFlight();walkView=false;move(top?wideStreetPose({x:0,z:-.6}):entryStartupPose());}
 function clearRoute(rebuild=true){stopFlight();routePath=[];gpsPoint=null;gpsDone=0;gpsTotal=0;routeArrived=false;routeStep=0;routeSteps=0;if(rebuild)build();updateNavigationMarkers();updateActions();}
 let inventoryReady=false,lastQuery='',linkedOrder=null,resultsExpanded=true,lastClearedCell=null;
 let pickTour=null;

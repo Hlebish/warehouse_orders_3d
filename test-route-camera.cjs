@@ -69,7 +69,7 @@ function start(app,originId='S1',cellId='S5-A-1'){
 
 for(const [width,height] of [[390,720],[1200,680]]){
  const app=fixture(width,height,false,'',3,'walk');
- const canvas=app.element('gl'),overviewPixels=canvas.width*canvas.height;
+ const canvas=app.element('gl'),overviewPixels=canvas.width*canvas.height,openingEye=eye(app);
  const route=start(app),total=app.layout.routeDistance(route);
  assert.equal(app.api.state.animation.phase,'approach');
  app.complete();
@@ -144,6 +144,7 @@ for(const [width,height] of [[390,720],[1200,680]]){
  near(app.api.cam.fov,110,'stopped first-person view retains wide lens');
  app.api.overview();app.complete();
  near(app.api.cam.fov,65,'overview restores normal lens');
+ sameEye(eye(app),openingEye,'reset returns to opening camera position');
  assert(eye(app).every(Number.isFinite));
 }
 
