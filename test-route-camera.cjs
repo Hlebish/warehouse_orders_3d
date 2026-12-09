@@ -217,6 +217,18 @@ for(const search of ['', '?cell=S3-K-7', '?article=ABC']){
  console.log('OK: multi-stop 3D picking GPS and progression');
 }
 
+// Direct search, order links and the focus button use the same wider cell view.
+for(const [width,height] of [[390,720],[1280,720]]){
+ const app=fixture(width,height);
+ app.api.runSearch('S4-F-8');app.complete();
+ const cell=app.api.state.selected,street=app.layout.streets.find(s=>s.id===cell.street);
+ assert.equal(cell.id,'S4-F-8');
+ near(eye(app)[0],street.x+Math.sign(street.x-cell.x)*.6,'search steps back into aisle');
+ const initial=eye(app);
+ app.element('focus-cell').onclick();app.complete();sameEye(eye(app),initial,'repeated focus does not drift');
+ const linked=fixture(width,height,false,'?cell=S4-F-8');linked.complete();sameEye(eye(linked),initial,'linked cell uses wider focus');
+}
+
 // A novice never starts with a silently assumed street or ambiguous target.
 {
  const app=fixture();

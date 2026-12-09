@@ -59,7 +59,11 @@ const {cellFocusPose,linkedCellMatches}=require('./layout.js');
 for(const c of cells){
  const p=cellFocusPose(c),s=streets.find(s=>s.id===c.street);
  const eye=[p.target[0]+p.distance*Math.sin(p.yaw)*Math.cos(p.pitch),p.target[1]+p.distance*Math.sin(p.pitch),p.target[2]+p.distance*Math.cos(p.yaw)*Math.cos(p.pitch)];
- assert(Math.abs(eye[0]-s.x)<1e-8);assert(Math.abs(eye[1]-c.y-.28)<1e-8);assert(Math.abs(eye[2]-c.z)<1e-8);assert.deepEqual(p.target,[c.x,c.y,c.z]);
+ const setback=(eye[0]-s.x)*Math.sign(s.x-c.x);
+ assert(Math.abs(setback-.6)<1e-8,'focus steps back from the cell');
+ assert(AISLE_WIDTH/2-setback>=1,'camera stays clear of the opposite rack');
+ assert(p.distance>Math.hypot(s.x-c.x,.28)*1.24,'focus distance increases by about 25%');
+ assert(Math.abs(eye[1]-c.y-.28)<1e-8);assert(Math.abs(eye[2]-c.z)<1e-8);assert.deepEqual(p.target,[c.x,c.y,c.z]);
 }
 const stale=mapLinkQuery('?article=APBM2802&cell=S3-K-7');
 assert.deepEqual(linkedCellMatches(stale,false).map(c=>c.id),['S3-K-7']);

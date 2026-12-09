@@ -268,7 +268,9 @@ function articlePopupPosition(anchor,width,height,w,h,obstacles){
 // Look at the aisle-facing side of the cell, without changing route origin.
 function cellFocusPose(cell){
  const aisle=cell&&streets.find(s=>s.id===cell.street);if(!aisle)return null;
- const eye=[aisle.x,cell.y+.28,cell.z],target=[cell.x,cell.y,cell.z];
+ // Step back into the aisle for a wider view, without reaching the opposite rack.
+ const setback=Math.min(.6,AISLE_WIDTH/4);
+ const eye=[aisle.x+Math.sign(aisle.x-cell.x)*setback,cell.y+.28,cell.z],target=[cell.x,cell.y,cell.z];
  const dx=eye[0]-target[0],dy=eye[1]-target[1],dz=eye[2]-target[2];
  return {target,yaw:Math.atan2(dx,dz),pitch:Math.atan2(dy,Math.hypot(dx,dz)),distance:Math.hypot(dx,dy,dz)};
 }
