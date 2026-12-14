@@ -1,4 +1,4 @@
-(()=>{'use strict';
+window.startDesignSync = map=>{'use strict';
 const ui=window.WarehouseDesign,$=id=>document.getElementById(id);
 if(!ui||!window.firebase?.apps?.length)return;
 let ref=null,handler=null,known=null,ready=false,busy=false,epoch=0;
@@ -11,10 +11,10 @@ function receive(snap){known=snap.val();ready=true;buttons();
  if(ui.dirty()){ui.status('Есть локальные изменения. Опубликуйте их или загрузите общую схему.');return;}
  ui.status(ui.apply(parsed,false)?'Общая схема загружена.':'Не удалось загрузить общую схему.');
 }
-firebase.auth().onAuthStateChanged(user=>{
+map.auth().onAuthStateChanged(user=>{
  epoch++;if(ref&&handler)ref.off('value',handler);ref=null;handler=null;known=null;ready=false;busy=false;buttons();
  if(!user){ui.status('Войдите для синхронизации схемы.');return;}
- const id=epoch;ref=firebase.database().ref('warehouse3d/layout');
+ const id=epoch;ref=map.database().ref('warehouse3d/layout');
  handler=snap=>{if(id===epoch&&!busy)receive(snap);};
  ref.on('value',handler,()=>{if(id!==epoch)return;ready=false;buttons();ui.status('Облачная схема недоступна. Можно перенести код вручную.');});
 });
@@ -35,4 +35,4 @@ window.WarehouseDesignCloud={
   finally{if(id===epoch){busy=false;buttons();}}
  }
 };
-})();
+};
